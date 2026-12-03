@@ -91,6 +91,7 @@ func (s *Store) Record(root, cmd, style, output string, rendered []byte, tokens,
 		defer unlock()
 	}
 	if err := s.appendEntry(entry); err != nil {
+		_ = os.Remove(archive)
 		return Entry{}, fmt.Errorf("history append: %w", err)
 	}
 	if err := s.pruneLocked(); err != nil {
@@ -131,6 +132,76 @@ func (s *Store) List(limit int) ([]Entry, error) {
 		entries = entries[:limit]
 	}
 	return entries, nil
+}
+
+// Resolve finds an entry by exact ID, unique ID prefix or suffix. An empty
+// selector or "latest" returns the newest entry.
+func (s *Store) Resolve(idOrPrefix string) (Entry, error) {
+	entries, err := s.List(0)
+	if err != nil {
+		return Entry{}, err
+	}
+	if len(entries) == 0 {
+		return Entry{}, errors.New("history: no entries recorded")
+	}
+	if idOrPrefix == "" || idOrPrefix == "latest" {
+		return entries[0], nil
+	}
+	for _, entry := range entries {
+		if entry.ID == idOrPrefix {
+			return entry, nil
+		}
+	}
+	matches := make([]Entry, 0, 2)
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.ID, idOrPrefix) || strings.HasSuffix(entry.ID, idOrPrefix) {
+			matches = append(matches, entry)
+		}
+	}
+	switch len(matches) {
+	case 0:
+		return Entry{}, fmt.Errorf("history: no entry matching %q", idOrPrefix)
+	case 1:
+		return matches[0], nil
+	default:
+		return Entry{}, fmt.Errorf("history: ambiguous ID %q matches %d entries", idOrPrefix, len(matches))
+	}
+}
+
+// Read returns the archived bytes of entry. Paths injected into the log are
+// confined to DumpsDir and must name a regular file.
+func (s *Store) Read(entry Entry) ([]byte, error) {
+	if s == nil || !entryFileExists(s.DumpsDir, entry.File) {
+		return nil, errors.New("history: archive is missing or outside the dumps directory")
+	}
+	data, err := os.ReadFile(entry.File)
+	if err != nil {
+		return nil, fmt.Errorf("history read archive: %w", err)
+	}
+	return data, nil
+}
+
+// ListForRoot returns entries recorded for root, newest first.
+func (s *Store) ListForRoot(root string, limit int) ([]Entry, error) {
+	entries, err := s.List(0)
+	if err != nil {
+		return nil, err
+	}
+	absRoot, err := filepath.Abs(root)
+	if err != nil {
+		return nil, fmt.Errorf("history root: %w", err)
+	}
+	filtered := make([]Entry, 0, len(entries))
+	for _, entry := range entries {
+		if filepath.Clean(entry.Root) != filepath.Clean(absRoot) {
+			continue
+		}
+		filtered = append(filtered, entry)
+		if limit > 0 && len(filtered) == limit {
+			break
+		}
+	}
+	return filtered, nil
 }
 
 // Clear removes the history log and the archive files it references. Only

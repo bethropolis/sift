@@ -252,6 +252,38 @@ func TestRecordCreatesArchiveAndHistory(t *testing.T) {
 	}
 }
 
+func TestResolveReadAndListForRoot(t *testing.T) {
+	clock := time.Date(2026, 11, 22, 14, 32, 12, 0, time.UTC)
+	store := newTestStore(t, 20, func() time.Time {
+		now := clock
+		clock = clock.Add(time.Second)
+		return now
+	})
+	root := filepath.Join(t.TempDir(), "project")
+	other := filepath.Join(t.TempDir(), "other")
+	first := mustRecord(t, store, root, "dump", []byte("first\n"))
+	second := mustRecord(t, store, other, "dump", []byte("second\n"))
+
+	latest, err := store.Resolve("")
+	if err != nil || latest.ID != second.ID {
+		t.Fatalf("latest = %+v, err = %v", latest, err)
+	}
+	if got, err := store.Resolve(second.ID[:len(second.ID)-1]); err != nil || got.ID != second.ID {
+		t.Fatalf("prefix resolve = %+v, err = %v", got, err)
+	}
+	data, err := store.Read(first)
+	if err != nil || string(data) != "first\n" {
+		t.Fatalf("read = %q, err = %v", data, err)
+	}
+	if _, err := store.Read(Entry{File: "/etc/passwd"}); err == nil {
+		t.Fatal("read accepted a path outside dumps directory")
+	}
+	forRoot, err := store.ListForRoot(root, 0)
+	if err != nil || len(forRoot) != 1 || forRoot[0].ID != first.ID {
+		t.Fatalf("ListForRoot = %+v, err = %v", forRoot, err)
+	}
+}
+
 func TestListNewestFirstAndMissingArchives(t *testing.T) {
 	base := time.Date(2026, 11, 22, 10, 0, 0, 0, time.UTC)
 	store := newTestStore(t, 20, fixedNow(base))

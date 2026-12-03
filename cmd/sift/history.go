@@ -24,6 +24,7 @@ func newHistoryCmd(cfg *config.Config) *cobra.Command {
 		jsonOutput bool
 		limit      int
 		pathOnly   bool
+		here       bool
 	)
 	cmd := &cobra.Command{
 		Use:   "history",
@@ -42,7 +43,16 @@ History is disabled by default. Enable it with [history] enabled = true in
 				_, err := fmt.Fprintln(cmd.OutOrStdout(), store.HistoryPath())
 				return err
 			}
-			entries, err := store.List(limit)
+			var entries []history.Entry
+			if here {
+				root := cfg.RootDir
+				if root == "" {
+					root = "."
+				}
+				entries, err = store.ListForRoot(root, limit)
+			} else {
+				entries, err = store.List(limit)
+			}
 			if err != nil {
 				return err
 			}
@@ -55,7 +65,11 @@ History is disabled by default. Enable it with [history] enabled = true in
 	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Print history as JSON")
 	cmd.Flags().IntVar(&limit, "limit", 20, "Maximum entries to show (0 = all)")
 	cmd.Flags().BoolVar(&pathOnly, "path", false, "Print the history file path and exit")
+	cmd.PersistentFlags().BoolVar(&here, "here", false, "Limit entries to the current project root")
 	cmd.AddCommand(newHistoryClearCmd(cfg))
+	cmd.AddCommand(newHistoryShowCmd(cfg, &here))
+	cmd.AddCommand(newHistoryCopyCmd(cfg, &here))
+	cmd.AddCommand(newHistoryDiffCmd(cfg, &here))
 	return cmd
 }
 

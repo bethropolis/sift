@@ -269,6 +269,56 @@ func TestHistoryClearRequiresConfirmation(t *testing.T) {
 	}
 }
 
+func TestHistoryActions(t *testing.T) {
+	root, _, _ := writeHistoryRepo(t, "[history]\nenabled = true\nkeep = 5\n")
+	if _, err := runSift(t, "dump", "--quiet", root); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "main.go"), []byte("package main\n\nfunc changed() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runSift(t, "dump", "--quiet", root); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Chdir(root)
+	listText, err := runSift(t, "history", "--here", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var envelope struct {
+		Entries []history.Entry `json:"entries"`
+	}
+	if err := json.Unmarshal([]byte(listText), &envelope); err != nil {
+		t.Fatalf("history --here JSON: %v\n%s", err, listText)
+	}
+	if len(envelope.Entries) != 2 {
+		t.Fatalf("history --here entries = %d, want 2: %s", len(envelope.Entries), listText)
+	}
+
+	shown, err := runSift(t, "history", "show")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(shown, "package main") {
+		t.Errorf("history show output = %q", shown)
+	}
+	stat, err := runSift(t, "history", "diff", "--stat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(stat, "Tokens:") || !strings.Contains(stat, "->") {
+		t.Errorf("history diff --stat output = %q", stat)
+	}
+	diff, err := runSift(t, "history", "diff")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(diff, "+") || !strings.Contains(diff, "-") {
+		t.Errorf("history diff output = %q", diff)
+	}
+}
+
 func TestSelectRecordsHistory(t *testing.T) {
 	root, dataHome, _ := writeHistoryRepo(t, "[history]\nenabled = true\n")
 	if _, err := runSift(t, "select", "--quiet", root); err != nil {
