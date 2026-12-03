@@ -22,6 +22,7 @@ type SiftDefaults struct {
 	Output            string       `toml:"output"`
 	Prompt            string       `toml:"prompt"`
 	PromptFile        string       `toml:"prompt_file"`
+	PromptRef         string       `toml:"prompt_ref"`
 	SecretScan        *bool        `toml:"secret_scan"`
 	ForceSecrets      *bool        `toml:"force_secrets"`
 	IgnoreHidden      *bool        `toml:"ignore_hidden"`
@@ -77,6 +78,7 @@ type Target struct {
 	FallbackThreshold *float64     `toml:"fallback_threshold"`
 	Prompt            string       `toml:"prompt"`
 	PromptFile        string       `toml:"prompt_file"`
+	PromptRef         string       `toml:"prompt_ref"`
 	SecretScan        *bool        `toml:"secret_scan"`
 	ForceSecrets      *bool        `toml:"force_secrets"`
 	IgnoreHidden      *bool        `toml:"ignore_hidden"`
@@ -114,6 +116,12 @@ type History struct {
 	Keep    int   `toml:"keep"`
 }
 
+// SecretsConfig holds [secrets] overrides on the generated redaction rules.
+type SecretsConfig struct {
+	AllowlistPaths []string `toml:"allowlist_paths"`
+	ExtraPatterns  []string `toml:"extra_patterns"`
+}
+
 // configFile is the full v2 TOML file shape.
 type configFile struct {
 	DefaultProfile string               `toml:"default_profile"`
@@ -124,5 +132,6 @@ type configFile struct {
 	Prompts        map[string]PromptRef `toml:"prompts"`
 	Automation     *Automation          `toml:"automation"`
 	History        *History             `toml:"history"`
+	Secrets        *SecretsConfig       `toml:"secrets"`
 	Scoring        *Scoring             `toml:"scoring"`
 }

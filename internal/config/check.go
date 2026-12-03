@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -192,6 +193,12 @@ func ValidateConfigFile(path string, rootDir string) (*CheckResult, error) {
 	if effectiveRoot == "" {
 		effectiveRoot = configDir
 	}
+	// Config-relative path checks compare against absolute paths derived from
+	// the parsed file, so a relative root (e.g. `sift check .`) must be
+	// resolved too or nested module configs look unreadable.
+	if abs, err := filepath.Abs(effectiveRoot); err == nil {
+		effectiveRoot = abs
+	}
 
 	// 5. Semantic Validation
 	validateSemantic(&cf, effectiveRoot, result)
@@ -251,7 +258,21 @@ func checkTableOrdering(data []byte, result *CheckResult) {
 	}
 }
 
+// maxConfigNesting caps recursive validation of module configs referenced by
+// [[targets]]. A config can point at another config, so the bound prevents a
+// cycle from hanging sift check.
+const maxConfigNesting = 8
+
 func validateSemantic(cf *configFile, root string, result *CheckResult) {
+	validateSemanticDepth(cf, root, result, 0)
+}
+
+func validateSemanticDepth(cf *configFile, root string, result *CheckResult, depth int) {
+	validFallbackModes := map[string]bool{
+		"signatures": true,
+		"outline":    true,
+	}
+
 	validStyles := map[string]bool{
 		"xml":      true,
 		"markdown": true,
@@ -311,11 +332,11 @@ func validateSemantic(cf *configFile, root string, result *CheckResult) {
 				Message:  fmt.Sprintf("invalid compress_mode %q (supported: full, signatures, outline)", cf.Sift.Mode),
 			})
 		}
-		if cf.Sift.FallbackMode != "" && cf.Sift.FallbackMode != "signatures" && cf.Sift.FallbackMode != "sigs" {
+		if cf.Sift.FallbackMode != "" && !validFallbackModes[CanonicalMode(cf.Sift.FallbackMode)] {
 			result.Issues = append(result.Issues, ValidationIssue{
 				Severity: SeverityError,
 				Field:    "[sift].fallback_mode",
-				Message:  fmt.Sprintf("invalid fallback_mode %q (expected \"signatures\")", cf.Sift.FallbackMode),
+				Message:  fmt.Sprintf("invalid fallback_mode %q (expected \"signatures\" or \"outline\")", cf.Sift.FallbackMode),
 			})
 		}
 		if cf.Sift.FallbackThreshold != nil && (*cf.Sift.FallbackThreshold < 0 || *cf.Sift.FallbackThreshold > 1.0) {
@@ -325,16 +346,7 @@ func validateSemantic(cf *configFile, root string, result *CheckResult) {
 				Message:  fmt.Sprintf("fallback_threshold must be between 0.0 and 1.0 (got %v)", *cf.Sift.FallbackThreshold),
 			})
 		}
-		if cf.Sift.Prompt != "" && cf.Sift.PromptFile != "" {
-			result.Issues = append(result.Issues, ValidationIssue{
-				Severity: SeverityError,
-				Field:    "[sift]",
-				Message:  "specify either prompt or prompt_file, not both",
-			})
-		}
-		if cf.Sift.PromptFile != "" {
-			checkFileExists(root, cf.Sift.PromptFile, "[sift].prompt_file", result)
-		}
+		checkPromptSources(root, "[sift]", cf.Sift.Prompt, cf.Sift.PromptFile, cf.Sift.PromptRef, cf.Prompts, result)
 		checkRoots(root, cf.Sift.Roots, "[sift].roots", result)
 		if cf.Sift.UIThemeFile != "" {
 			checkFileExists(root, cf.Sift.UIThemeFile, "[sift].ui_theme_file", result)
@@ -367,11 +379,11 @@ func validateSemantic(cf *configFile, root string, result *CheckResult) {
 				})
 			}
 			checkRoots(root, p.Roots, prefix+".roots", result)
-			if p.FallbackMode != "" && p.FallbackMode != "signatures" && p.FallbackMode != "sigs" {
+			if p.FallbackMode != "" && !validFallbackModes[CanonicalMode(p.FallbackMode)] {
 				result.Issues = append(result.Issues, ValidationIssue{
 					Severity: SeverityError,
 					Field:    prefix + ".fallback_mode",
-					Message:  fmt.Sprintf("invalid fallback_mode %q (expected \"signatures\")", p.FallbackMode),
+					Message:  fmt.Sprintf("invalid fallback_mode %q (expected \"signatures\" or \"outline\")", p.FallbackMode),
 				})
 			}
 			if p.FallbackThreshold != nil && (*p.FallbackThreshold < 0 || *p.FallbackThreshold > 1.0) {
@@ -381,15 +393,9 @@ func validateSemantic(cf *configFile, root string, result *CheckResult) {
 					Message:  fmt.Sprintf("fallback_threshold must be between 0.0 and 1.0 (got %v)", *p.FallbackThreshold),
 				})
 			}
-			if p.Prompt != "" && p.PromptFile != "" {
-				result.Issues = append(result.Issues, ValidationIssue{
-					Severity: SeverityError,
-					Field:    prefix,
-					Message:  "specify either prompt or prompt_file, not both",
-				})
-			}
-			if p.PromptFile != "" {
-				checkFileExists(root, p.PromptFile, prefix+".prompt_file", result)
+			checkPromptSources(root, prefix, p.Prompt, p.PromptFile, p.PromptRef, cf.Prompts, result)
+			if p.UIThemeFile != "" {
+				checkFileExists(root, p.UIThemeFile, prefix+".ui_theme_file", result)
 			}
 			for _, ancestor := range p.Extends {
 				if _, ok := cf.Profiles[ancestor]; !ok {
@@ -445,7 +451,7 @@ func validateSemantic(cf *configFile, root string, result *CheckResult) {
 
 		var targetCF *configFile
 		if t.Config != "" {
-			loaded, _, err := readTargetConfig(&t, root)
+			loaded, moduleDir, err := readTargetConfig(&t, root)
 			if err != nil {
 				result.Issues = append(result.Issues, ValidationIssue{
 					Severity: SeverityError,
@@ -454,6 +460,9 @@ func validateSemantic(cf *configFile, root string, result *CheckResult) {
 				})
 			} else {
 				targetCF = &loaded
+				if depth < maxConfigNesting {
+					validateSemanticDepth(&loaded, moduleDir, result, depth+1)
+				}
 			}
 		}
 
@@ -486,15 +495,13 @@ func validateSemantic(cf *configFile, root string, result *CheckResult) {
 			})
 		}
 
-		if t.Prompt != "" && t.PromptFile != "" {
-			result.Issues = append(result.Issues, ValidationIssue{
-				Severity: SeverityError,
-				Field:    prefix,
-				Message:  "specify either prompt or prompt_file, not both",
-			})
+		targetPrompts := cf.Prompts
+		if targetCF != nil {
+			targetPrompts = targetCF.Prompts
 		}
-		if t.PromptFile != "" {
-			checkFileExists(root, t.PromptFile, prefix+".prompt_file", result)
+		checkPromptSources(root, prefix, t.Prompt, t.PromptFile, t.PromptRef, targetPrompts, result)
+		if t.UIThemeFile != "" {
+			checkFileExists(root, t.UIThemeFile, prefix+".ui_theme_file", result)
 		}
 		checkRoots(root, t.Roots, prefix+".roots", result)
 		if t.Mode != "" && !validModes[strings.ToLower(t.Mode)] {
@@ -504,11 +511,11 @@ func validateSemantic(cf *configFile, root string, result *CheckResult) {
 				Message:  fmt.Sprintf("invalid compress_mode %q (supported: full, signatures, outline)", t.Mode),
 			})
 		}
-		if t.FallbackMode != "" && t.FallbackMode != "signatures" {
+		if t.FallbackMode != "" && !validFallbackModes[CanonicalMode(t.FallbackMode)] {
 			result.Issues = append(result.Issues, ValidationIssue{
 				Severity: SeverityError,
 				Field:    prefix + ".fallback_mode",
-				Message:  fmt.Sprintf("invalid fallback_mode %q (expected \"signatures\")", t.FallbackMode),
+				Message:  fmt.Sprintf("invalid fallback_mode %q (expected \"signatures\" or \"outline\")", t.FallbackMode),
 			})
 		}
 		if t.FallbackThreshold != nil && (*t.FallbackThreshold < 0 || *t.FallbackThreshold > 1.0) {
@@ -520,6 +527,19 @@ func validateSemantic(cf *configFile, root string, result *CheckResult) {
 		}
 		if t.Modes != nil {
 			validateModes(t.Modes, result)
+		}
+	}
+
+	// Check [secrets]
+	if cf.Secrets != nil {
+		for i, pattern := range cf.Secrets.ExtraPatterns {
+			if _, err := regexp.Compile(pattern); err != nil {
+				result.Issues = append(result.Issues, ValidationIssue{
+					Severity: SeverityError,
+					Field:    fmt.Sprintf("[secrets].extra_patterns[%d]", i),
+					Message:  fmt.Sprintf("invalid pattern: %v", err),
+				})
+			}
 		}
 	}
 
@@ -571,6 +591,29 @@ func checkRoots(root string, roots []string, field string, result *CheckResult) 
 				Severity: SeverityWarning,
 				Field:    field,
 				Message:  fmt.Sprintf("root %q is not a directory", rel),
+			})
+		}
+	}
+}
+
+// checkPromptSources validates a single config layer's prompt settings.
+func checkPromptSources(root, field, prompt, promptFile, promptRef string, prompts map[string]PromptRef, result *CheckResult) {
+	if countPromptSources(prompt, promptFile, promptRef) > 1 {
+		result.Issues = append(result.Issues, ValidationIssue{
+			Severity: SeverityError,
+			Field:    field,
+			Message:  "specify only one of prompt, prompt_file, or prompt_ref",
+		})
+	}
+	if promptFile != "" {
+		checkFileExists(root, promptFile, field+".prompt_file", result)
+	}
+	if promptRef != "" {
+		if _, ok := prompts[promptRef]; !ok {
+			result.Issues = append(result.Issues, ValidationIssue{
+				Severity: SeverityError,
+				Field:    field + ".prompt_ref",
+				Message:  fmt.Sprintf("references nonexistent prompt %q", promptRef),
 			})
 		}
 	}

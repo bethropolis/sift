@@ -125,15 +125,22 @@ func checkParsedConfigAt(cf configFile, baseDir, root string, includeTargets boo
 			issues = append(issues, where+" escapes the project root")
 		}
 	}
+	checkList := func(where string, paths StringList) {
+		for i, p := range paths {
+			check(fmt.Sprintf("%s[%d]", where, i), p)
+		}
+	}
 	if cf.Sift != nil {
 		check("[sift] prompt_file", cf.Sift.PromptFile)
 		check("[sift] output", cf.Sift.Output)
 		check("[sift] ui_theme_file", cf.Sift.UIThemeFile)
+		checkList("[sift] roots", cf.Sift.Roots)
 	}
 	for name, p := range cf.Profiles {
 		check("profile "+name+" prompt_file", p.PromptFile)
 		check("profile "+name+" output", p.Output)
 		check("profile "+name+" ui_theme_file", p.UIThemeFile)
+		checkList("profile "+name+" roots", p.Roots)
 	}
 	for name, p := range cf.Prompts {
 		check("prompt "+name+" file", p.File)
@@ -152,6 +159,7 @@ func checkParsedConfigAt(cf configFile, baseDir, root string, includeTargets boo
 		check("target "+t.Name+" prompt_file", t.PromptFile)
 		check("target "+t.Name+" output", t.Output)
 		check("target "+t.Name+" ui_theme_file", t.UIThemeFile)
+		checkList("target "+t.Name+" roots", t.Roots)
 
 		if t.Config == "" || escapesFrom(root, configBase, t.Config) {
 			continue

@@ -76,6 +76,24 @@ output = "api.md"
 	}
 }
 
+// TestCheckProjectConfigRootsEscapes flags roots that leave the project.
+func TestCheckProjectConfigRootsEscapes(t *testing.T) {
+	dir := t.TempDir()
+	writeConfig(t, dir, `
+[sift]
+roots = ["../../etc"]
+[profiles.p]
+roots = ["../outside"]
+[[targets]]
+name = "t"
+roots = ["../../tmp"]
+`)
+	issues := CheckProjectConfig(dir)
+	if len(issues) != 3 {
+		t.Fatalf("got %d issues, want 3: %v", len(issues), issues)
+	}
+}
+
 // TestCheckProjectConfigMissing is silent when there is no config.
 func TestCheckProjectConfigMissing(t *testing.T) {
 	if issues := CheckProjectConfig(t.TempDir()); len(issues) != 0 {

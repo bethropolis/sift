@@ -239,6 +239,24 @@ output = "../outside.xml"
 	}
 }
 
+func TestValidateConfigFile_SecretsPatterns(t *testing.T) {
+	tempDir := t.TempDir()
+	configPath := filepath.Join(tempDir, ".sift.toml")
+	if err := os.WriteFile(configPath, []byte("[secrets]\nextra_patterns = [\"[\"]\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	result, err := ValidateConfigFile(configPath, tempDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Valid {
+		t.Fatal("invalid secret pattern passed sift check")
+	}
+	if len(result.Errors()) != 1 || result.Errors()[0].Field != "[secrets].extra_patterns[0]" {
+		t.Errorf("issues = %v", result.Issues)
+	}
+}
+
 func TestValidateConfigFile_TargetConfigProfile(t *testing.T) {
 	tempDir := t.TempDir()
 	moduleDir := filepath.Join(tempDir, "services", "api")
@@ -266,6 +284,104 @@ output = "api.md"
 	}
 	if !result.Valid {
 		t.Fatalf("target config profile rejected: %v", result.Issues)
+	}
+}
+
+func TestValidateConfigFile_RelativeRootReadsModuleConfig(t *testing.T) {
+	tempDir := t.TempDir()
+	moduleDir := filepath.Join(tempDir, "module")
+	if err := os.MkdirAll(moduleDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(moduleDir, ".sift.toml"), []byte("[sift]\nstyle = \"xml\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	configPath := filepath.Join(tempDir, ".sift.toml")
+	if err := os.WriteFile(configPath, []byte("[[targets]]\nname = \"api\"\nconfig = \"module/.sift.toml\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(tempDir)
+	result, err := ValidateConfigFile(configPath, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.Valid {
+		t.Fatalf("relative root rejected a valid module config: %v", result.Issues)
+	}
+}
+
+func TestValidateConfigFile_TargetConfigSemantics(t *testing.T) {
+	tempDir := t.TempDir()
+	moduleDir := filepath.Join(tempDir, "services", "api")
+	if err := os.MkdirAll(moduleDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	module := `
+[sift]
+style = "bogus"
+tokenize_model = "no-such-model"
+ui_theme_file = "missing.toml"
+fallback_threshold = 2.0
+prompt_file = "missing-prompt.md"
+`
+	if err := os.WriteFile(filepath.Join(moduleDir, ".sift.toml"), []byte(module), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	configPath := filepath.Join(tempDir, ".sift.toml")
+	if err := os.WriteFile(configPath, []byte(`
+[[targets]]
+name = "api"
+config = "services/api/.sift.toml"
+output = "api.md"
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	result, err := ValidateConfigFile(configPath, tempDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Valid {
+		t.Fatal("invalid module config passed sift check")
+	}
+	for _, field := range []string{"[sift].style", "[sift].tokenize_model", "[sift].ui_theme_file", "[sift].fallback_threshold", "[sift].prompt_file"} {
+		found := false
+		for _, issue := range result.Issues {
+			if issue.Field == field {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("missing issue for %s in %v", field, result.Issues)
+		}
+	}
+}
+
+func TestValidateConfigFile_UIThemeFileEverywhere(t *testing.T) {
+	tempDir := t.TempDir()
+	configPath := filepath.Join(tempDir, ".sift.toml")
+	if err := os.WriteFile(configPath, []byte(`
+[profiles.p]
+ui_theme_file = "missing-theme.toml"
+
+[[targets]]
+name = "docs"
+ui_theme_file = "missing-target-theme.toml"
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	result, err := ValidateConfigFile(configPath, tempDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fields := map[string]bool{}
+	for _, issue := range result.Issues {
+		fields[issue.Field] = true
+	}
+	for _, want := range []string{"profiles.p.ui_theme_file", `target "docs".ui_theme_file`} {
+		if !fields[want] {
+			t.Errorf("missing issue for %s in %v", want, result.Issues)
+		}
 	}
 }
 

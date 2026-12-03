@@ -26,6 +26,7 @@ type Profile struct {
 	Output            string       `toml:"output"`
 	Prompt            string       `toml:"prompt"`
 	PromptFile        string       `toml:"prompt_file"`
+	PromptRef         string       `toml:"prompt_ref"`
 	SecretScan        *bool        `toml:"secret_scan"`
 	ForceSecrets      *bool        `toml:"force_secrets"`
 	IgnoreHidden      *bool        `toml:"ignore_hidden"`
@@ -183,6 +184,9 @@ func overlay(dst, src Profile) Profile {
 	if src.PromptFile != "" {
 		dst.PromptFile = src.PromptFile
 	}
+	if src.PromptRef != "" {
+		dst.PromptRef = src.PromptRef
+	}
 	if src.SecretScan != nil {
 		dst.SecretScan = src.SecretScan
 	}
@@ -265,6 +269,9 @@ func overlay(dst, src Profile) Profile {
 		if len(src.Modes.Signatures) > 0 {
 			dst.Modes.Signatures = src.Modes.Signatures
 		}
+		if len(src.Modes.Outline) > 0 {
+			dst.Modes.Outline = src.Modes.Outline
+		}
 		if len(src.Modes.Skip) > 0 {
 			dst.Modes.Skip = src.Modes.Skip
 		}
@@ -283,8 +290,8 @@ func (p Profile) Apply(c *Config, fs *pflag.FlagSet) error {
 	if fs == nil {
 		fs = pflag.NewFlagSet("profile", pflag.ContinueOnError)
 	}
-	if p.Prompt != "" && p.PromptFile != "" {
-		return fmt.Errorf("profile: specify either prompt or prompt_file, not both")
+	if countPromptSources(p.Prompt, p.PromptFile, p.PromptRef) > 1 {
+		return fmt.Errorf("profile: specify only one of prompt, prompt_file, or prompt_ref")
 	}
 	if p.Style != "" && !isStyleChanged(fs) {
 		c.Style = p.Style
@@ -310,6 +317,7 @@ func (p Profile) Apply(c *Config, fs *pflag.FlagSet) error {
 	}
 	if p.Prompt != "" && !fs.Changed("prompt") {
 		c.Prompt = p.Prompt
+		c.PromptRef = ""
 	}
 	if p.PromptFile != "" && !fs.Changed("prompt") {
 		content, err := readPromptFileWithRoot(c.RootDir, p.PromptFile)
@@ -317,6 +325,11 @@ func (p Profile) Apply(c *Config, fs *pflag.FlagSet) error {
 			return err
 		}
 		c.Prompt = content
+		c.PromptRef = ""
+	}
+	if p.PromptRef != "" && !fs.Changed("prompt") && !fs.Changed("prompt-ref") {
+		c.Prompt = ""
+		c.PromptRef = p.PromptRef
 	}
 	if p.SecretScan != nil && !fs.Changed("secrets") {
 		c.SecretScan = *p.SecretScan

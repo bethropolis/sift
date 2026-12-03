@@ -131,11 +131,12 @@ func (t *Target) applyTo(c *Config, fs *pflag.FlagSet) error {
 		c.OutputFile = t.Output
 		c.OutputFileExplicit = true
 	}
+	if countPromptSources(t.Prompt, t.PromptFile, t.PromptRef) > 1 {
+		return fmt.Errorf("target %s: specify only one of prompt, prompt_file, or prompt_ref", t.Name)
+	}
 	if t.Prompt != "" && !changed("prompt") {
 		c.Prompt = t.Prompt
-	}
-	if t.Prompt != "" && t.PromptFile != "" {
-		return fmt.Errorf("target %s: specify either prompt or prompt_file, not both", t.Name)
+		c.PromptRef = ""
 	}
 	if t.PromptFile != "" && !changed("prompt") {
 		content, err := readPromptFileWithRoot(c.RootDir, t.PromptFile)
@@ -143,6 +144,11 @@ func (t *Target) applyTo(c *Config, fs *pflag.FlagSet) error {
 			return err
 		}
 		c.Prompt = content
+		c.PromptRef = ""
+	}
+	if t.PromptRef != "" && !changed("prompt") && !changed("prompt-ref") {
+		c.Prompt = ""
+		c.PromptRef = t.PromptRef
 	}
 	if t.SecretScan != nil && !changed("secrets") {
 		c.SecretScan = *t.SecretScan
@@ -253,6 +259,46 @@ func expandProfile(name string, all map[string]Profile, visiting map[string]bool
 
 // Public resolution API.
 
+// countPromptSources reports how many prompt sources a single config layer
+// declares. More than one is a configuration error because the sources are
+// alternatives, not cumulative.
+func countPromptSources(prompt, promptFile, promptRef string) int {
+	count := 0
+	if prompt != "" {
+		count++
+	}
+	if promptFile != "" {
+		count++
+	}
+	if promptRef != "" {
+		count++
+	}
+	return count
+}
+
+// applyPromptRef resolves a named [prompts.NAME] entry into c.Prompt.
+func applyPromptRef(c *Config, prompts map[string]PromptRef, name string) error {
+	pr, ok := prompts[name]
+	if !ok {
+		return fmt.Errorf("prompt %q not found", name)
+	}
+	if pr.Text != "" && pr.File != "" {
+		return fmt.Errorf("prompts.%s: specify either text or file, not both", name)
+	}
+	if pr.Text != "" {
+		c.Prompt = pr.Text
+		return nil
+	}
+	if pr.File != "" {
+		content, err := readPromptFileWithRoot(c.RootDir, pr.File)
+		if err != nil {
+			return err
+		}
+		c.Prompt = content
+	}
+	return nil
+}
+
 // ResolveOption configures ResolveConfig.
 type ResolveOption func(*resolveOpts)
 
@@ -302,6 +348,9 @@ func LocalBudget(path string) (int, error) {
 // localConfigPathFor returns the local .sift.toml path, preferring RootDir
 // when the caller scans a directory other than cwd (e.g. `sift dump /path`).
 func localConfigPathFor(c *Config) string {
+	if c == nil {
+		return localConfigPath()
+	}
 	if c.RootDir != "" && c.RootDir != "." {
 		if localConfigFileExists(c.RootDir) {
 			return filepath.Join(c.RootDir, ".sift.toml")
@@ -430,6 +479,10 @@ func ResolveConfig(c *Config, fs *pflag.FlagSet, opts ...ResolveOption) error {
 			return err
 		}
 	}
+	if merged.Secrets != nil {
+		c.SecretAllowlist = append([]string(nil), merged.Secrets.AllowlistPaths...)
+		c.SecretExtraPatterns = append([]string(nil), merged.Secrets.ExtraPatterns...)
+	}
 	// Top-level [scoring] (when not under [sift]) also applies.
 	if merged.Scoring != nil {
 		c.Scoring.Merge(*merged.Scoring)
@@ -463,28 +516,19 @@ func ResolveConfig(c *Config, fs *pflag.FlagSet, opts ...ResolveOption) error {
 			applyTargetConfigRoot(c, targetConfigDir, fs)
 		}
 	}
-	// Apply prompts ref if requested and prompt not already set by target/profile.
-	if ro.promptName != "" && (fs == nil || !fs.Changed("prompt")) && c.Prompt == "" {
-		if pr, ok := merged.Prompts[ro.promptName]; ok {
-			if pr.Text != "" && pr.File != "" {
-				return fmt.Errorf("prompts.%s: specify either text or file, not both", ro.promptName)
-			}
-			if pr.Text != "" {
-				c.Prompt = pr.Text
-			} else if pr.File != "" {
-				content, err := readPromptFileWithRoot(c.RootDir, pr.File)
-				if err != nil {
-					return err
-				}
-				c.Prompt = content
-			}
-		} else {
-			return fmt.Errorf("prompt %q not found", ro.promptName)
+	// A programmatic WithPromptRef or an explicit --prompt-ref wins over
+	// config layers; an explicit --prompt wins over both.
+	if ro.promptName != "" {
+		c.PromptRef = ro.promptName
+	}
+	if fs != nil && fs.Changed("prompt-ref") {
+		c.Prompt = ""
+	}
+	if c.PromptRef != "" && (fs == nil || !fs.Changed("prompt")) && c.Prompt == "" {
+		if err := applyPromptRef(c, merged.Prompts, c.PromptRef); err != nil {
+			return err
 		}
 	}
-
-	// Also handle Prompts referenced via target's prompt field? No — prompts
-	// are selected via --prompt-ref or WithPromptRef; targets use inline prompt/prompt_file.
 
 	if fs != nil && fs.Changed("output") {
 		c.OutputFileExplicit = true
@@ -516,8 +560,8 @@ func applySiftWithFlagGuard(c *Config, s *SiftDefaults, fs *pflag.FlagSet) error
 		}
 		return fs.Changed(name)
 	}
-	if s.Prompt != "" && s.PromptFile != "" {
-		return fmt.Errorf("[sift]: specify either prompt or prompt_file, not both")
+	if countPromptSources(s.Prompt, s.PromptFile, s.PromptRef) > 1 {
+		return fmt.Errorf("[sift]: specify only one of prompt, prompt_file, or prompt_ref")
 	}
 	if s.Style != "" && !isStyleChanged(fs) {
 		c.Style = s.Style
@@ -543,6 +587,7 @@ func applySiftWithFlagGuard(c *Config, s *SiftDefaults, fs *pflag.FlagSet) error
 	}
 	if s.Prompt != "" && !changed("prompt") {
 		c.Prompt = s.Prompt
+		c.PromptRef = ""
 	}
 	if s.PromptFile != "" && !changed("prompt") {
 		content, err := readPromptFileWithRoot(c.RootDir, s.PromptFile)
@@ -550,6 +595,11 @@ func applySiftWithFlagGuard(c *Config, s *SiftDefaults, fs *pflag.FlagSet) error
 			return err
 		}
 		c.Prompt = content
+		c.PromptRef = ""
+	}
+	if s.PromptRef != "" && !changed("prompt") && !changed("prompt-ref") {
+		c.Prompt = ""
+		c.PromptRef = s.PromptRef
 	}
 	if s.SecretScan != nil && !changed("secrets") {
 		c.SecretScan = *s.SecretScan
@@ -837,9 +887,18 @@ func mergeConfigFiles(global, local configFile) configFile {
 			}
 			if ls.Prompt != "" {
 				s.Prompt = ls.Prompt
+				s.PromptFile = ""
+				s.PromptRef = ""
 			}
 			if ls.PromptFile != "" {
 				s.PromptFile = ls.PromptFile
+				s.Prompt = ""
+				s.PromptRef = ""
+			}
+			if ls.PromptRef != "" {
+				s.PromptRef = ls.PromptRef
+				s.Prompt = ""
+				s.PromptFile = ""
 			}
 			if ls.SecretScan != nil {
 				s.SecretScan = ls.SecretScan
@@ -954,6 +1013,9 @@ func mergeConfigFiles(global, local configFile) configFile {
 			out.History = &merged
 		}
 	}
+	if local.Secrets != nil {
+		out.Secrets = local.Secrets
+	}
 	if local.Scoring != nil {
 		if out.Scoring == nil {
 			out.Scoring = local.Scoring
@@ -967,11 +1029,27 @@ func mergeConfigFiles(global, local configFile) configFile {
 // LoadConfigFile returns the merged global+local config file for inspection
 // (used by `sift config show`).
 func LoadConfigFile() (configFile, error) {
+	return LoadConfigFileFor(&Config{})
+}
+
+// LoadConfigFileFor is LoadConfigFile with the config path resolution used by
+// ResolveConfig: an explicit c.ConfigFile wins, otherwise the local file is
+// looked up under c.RootDir.
+func LoadConfigFileFor(c *Config) (configFile, error) {
 	globalCF, err := readConfigFile(globalConfigPath())
 	if err != nil {
 		return configFile{}, err
 	}
-	localCF, err := readConfigFile(localConfigPath())
+	localPath := ""
+	if c != nil && c.ConfigFile != "" {
+		if _, err := os.Stat(c.ConfigFile); err != nil {
+			return configFile{}, fmt.Errorf("config file %q: %w", c.ConfigFile, err)
+		}
+		localPath = c.ConfigFile
+	} else {
+		localPath = localConfigPathFor(c)
+	}
+	localCF, err := readConfigFile(localPath)
 	if err != nil {
 		return configFile{}, err
 	}

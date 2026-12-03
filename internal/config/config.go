@@ -104,6 +104,8 @@ type Config struct {
 	MaxDepth int
 	// Prompt is an optional task/directive section prepended to the output.
 	Prompt string
+	// PromptRef names a [prompts.NAME] entry to use as the prompt.
+	PromptRef string
 	// IncludeGraph emits a compact directory-level dependency map in the
 	// document header.
 	IncludeGraph bool
@@ -112,10 +114,12 @@ type Config struct {
 	CollapseTests bool
 
 	// Safety
-	SecretScan     bool
-	ForceSecrets   bool
-	Clipboard      bool
-	CopyOnGenerate bool
+	SecretScan          bool
+	ForceSecrets        bool
+	SecretAllowlist     []string
+	SecretExtraPatterns []string
+	Clipboard           bool
+	CopyOnGenerate      bool
 
 	// Automation holds optional hook settings from [automation].
 	Automation Automation
@@ -214,7 +218,7 @@ func RegisterFlags(c *Config, fs *pflag.FlagSet) {
 	fs.IntVar(&c.MaxWorkers, "workers", c.MaxWorkers, "Max number of concurrent workers (defaults to number of CPU cores)")
 	fs.Int64Var(&c.MaxFileSizeMB, "max-size", c.MaxFileSizeMB, "Max file size to process in MB (0 = no limit)")
 	fs.BoolVar(&c.IgnoreHidden, "hidden", c.IgnoreHidden, "Ignore hidden files/directories (starting with '.')")
-	fs.BoolVar(&c.IgnoreGit, "git", c.IgnoreGit, "Ignore .git directories")
+	fs.BoolVar(&c.IgnoreGit, "git", c.IgnoreGit, "Honor .gitignore rules")
 	fs.StringVar(&c.CustomIgnore, "ignore", c.CustomIgnore, "Custom ignore patterns (comma-separated, gitignore syntax)")
 	fs.StringVar(&c.Extensions, "ext", c.Extensions, "Only include files with these extensions (comma-separated, e.g., 'go,md,txt')")
 	fs.BoolVar(&c.IncludeBinary, "binary", c.IncludeBinary, "Include binary files in output (default: skipped)")
@@ -252,6 +256,7 @@ func RegisterFlags(c *Config, fs *pflag.FlagSet) {
 	fs.Float64Var(&c.FallbackThreshold, "fallback-threshold", c.FallbackThreshold, "Threshold of budget before switching to fallback mode (default: 1.0)")
 	fs.IntVar(&c.MaxDepth, "max-depth", c.MaxDepth, "Dependency expansion depth from selected files (0 = disabled, -1 = unlimited)")
 	fs.StringVarP(&c.Prompt, "prompt", "p", c.Prompt, "Task/instruction directives prepended to the output")
+	fs.StringVar(&c.PromptRef, "prompt-ref", c.PromptRef, "Name of a [prompts.NAME] entry from config")
 	fs.BoolVar(&c.SecretScan, "secrets", c.SecretScan, "Scan output for secrets and redact them")
 	fs.BoolVar(&c.ForceSecrets, "force-secrets", c.ForceSecrets, "Include secrets in output instead of redacting")
 	fs.BoolVar(&c.Clipboard, "clipboard", c.Clipboard, "Copy the rendered output to the system clipboard")
