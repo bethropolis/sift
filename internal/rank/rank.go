@@ -416,6 +416,55 @@ type Commit struct {
 	Subject string
 }
 
+// ParseRange splits a two-dot or three-dot git range. An omitted right side
+// defaults to HEAD. Endpoints are validated with cleanRef so flag-like values
+// can never reach git.
+func ParseRange(spec string) (from, to string, tripleDot, ok bool) {
+	from, to, found := strings.Cut(spec, "...")
+	if !found {
+		from, to, found = strings.Cut(spec, "..")
+	}
+	if !found || cleanRef(from) == "" {
+		return "", "", false, false
+	}
+	if to == "" {
+		to = "HEAD"
+	}
+	if cleanRef(to) == "" {
+		return "", "", false, false
+	}
+	return from, to, tripleDot || strings.Contains(spec, "..."), true
+}
+
+// ChangedInRange returns the paths changed by a two-dot or three-dot range.
+func (g *Git) ChangedInRange(from, to string, tripleDot bool) []string {
+	dots := ".."
+	if tripleDot {
+		dots = "..."
+	}
+	set := map[string]bool{}
+	for _, p := range g.runDiffList("--name-only", from+dots+to, "--") {
+		if rp, ok := g.toRootPath(p); ok {
+			set[rp] = true
+		}
+	}
+	paths := make([]string, 0, len(set))
+	for p := range set {
+		paths = append(paths, p)
+	}
+	return paths
+}
+
+// RawRangePatch returns the unified diff of a two-dot or three-dot range,
+// scoped to the ranker's project root.
+func (g *Git) RawRangePatch(from, to string, tripleDot bool) string {
+	dots := ".."
+	if tripleDot {
+		dots = "..."
+	}
+	return g.runDiff(from+dots+to, "--", ".")
+}
+
 // Head returns the short hash and subject of the current HEAD commit.
 func (g *Git) Head() (short, subject string) {
 	short = g.runRef("rev-parse", "--short", "HEAD")

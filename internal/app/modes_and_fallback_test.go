@@ -311,3 +311,69 @@ func Alpha() {
 		t.Errorf("expected signature compression /* ... */ in rendered output:\n%s", rendered)
 	}
 }
+
+// TestFallbackOutlineLabelsOutput proves fallback_mode = "outline" produces
+// comment-free declarations and is labelled as outline in XML output.
+func TestFallbackOutlineLabelsOutput(t *testing.T) {
+	requireCompression(t)
+	dir := t.TempDir()
+	source := `package main
+
+// BetaDoc is a doc comment that outline mode must drop.
+func Beta() {
+	println("beta full body marker")
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "beta.go"), []byte(source), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	cfgInit := config.New()
+	cfgInit.RootDir = dir
+	cfgInit.Concurrent = false
+	appInit, err := New(cfgInit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, _, err := appInit.Collect()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 1 {
+		t.Fatalf("collected %d files, want 1", len(files))
+	}
+
+	cfg := config.New()
+	cfg.RootDir = dir
+	cfg.Concurrent = false
+	cfg.OutputFile = "-"
+	cfg.Style = "xml"
+	cfg.FallbackMode = "outline"
+	cfg.FallbackThreshold = 0.5
+	cfg.Budget = testBudgetWithOverhead(t, appInit, files[0].Tokens-10, files)
+
+	var out bytes.Buffer
+	app, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.output = &out
+	collected, skipped, err := app.Collect()
+	if err != nil {
+		t.Fatal(err)
+	}
+	metrics, err := app.RenderWithMetrics(collected, skipped, time.Second, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rendered := out.String()
+	if !strings.Contains(rendered, `mode="outline"`) {
+		t.Errorf("XML missing outline mode label:\n%s", rendered)
+	}
+	if strings.Contains(rendered, "BetaDoc") {
+		t.Errorf("outline fallback kept a doc comment:\n%s", rendered)
+	}
+	if metrics.OutlineCount != 1 {
+		t.Errorf("OutlineCount = %d, want 1", metrics.OutlineCount)
+	}
+}

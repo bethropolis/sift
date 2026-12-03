@@ -322,7 +322,8 @@ func (a *App) processWalkEntry(mode collectMode, processor *scan.Processor, smar
 		if mode == collectBlocking && procMode == scan.ModePicker {
 			entry.Tokens = entry.TokensFull
 		}
-		if mode == collectBlocking && a.cfg.FallbackMode == "signatures" && procMode == scan.ModeFull {
+		fallback := config.CanonicalMode(a.cfg.FallbackMode)
+		if mode == collectBlocking && (fallback == "signatures" || fallback == "outline") && procMode == scan.ModeFull {
 			// Lazy fallback: no signature exists yet, so clear the full-mode
 			// TokensSig=Tokens placeholder and let the budget fitter ask for
 			// one only when this file actually overflows.

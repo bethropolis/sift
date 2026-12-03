@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/charmbracelet/lipgloss"
@@ -19,6 +20,7 @@ type DumpStats struct {
 	FileCount         int
 	FullCount         int
 	SigCount          int
+	OutlineCount      int
 	SkippedCount      int
 	TotalTokens       int64
 	Budget            int
@@ -110,8 +112,15 @@ func PrintDumpSummary(w io.Writer, stats DumpStats, useColors bool, quiet bool) 
 
 	// 2. Files breakdown
 	filesStr := fmt.Sprintf("%d included", stats.FileCount)
-	if stats.SigCount > 0 {
-		filesStr = fmt.Sprintf("%d included (%d full, %d signatures)", stats.FileCount, stats.FullCount, stats.SigCount)
+	if stats.OutlineCount > 0 || stats.SigCount > 0 {
+		parts := []string{fmt.Sprintf("%d full", stats.FullCount)}
+		if stats.SigCount > 0 {
+			parts = append(parts, fmt.Sprintf("%d signatures", stats.SigCount))
+		}
+		if stats.OutlineCount > 0 {
+			parts = append(parts, fmt.Sprintf("%d outline", stats.OutlineCount))
+		}
+		filesStr = fmt.Sprintf("%d included (%s)", stats.FileCount, strings.Join(parts, ", "))
 	} else if stats.FileCount > 0 {
 		filesStr = fmt.Sprintf("%d included (%d full)", stats.FileCount, stats.FullCount)
 	}

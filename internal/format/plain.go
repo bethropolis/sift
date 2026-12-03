@@ -15,6 +15,11 @@ type plainRenderer struct {
 // Render writes each file's path followed by its content.
 func (r *plainRenderer) Render(doc *Document, w io.Writer) error {
 	out, cw := sectionOut(w, r.sections)
+	if label := chunkLabel(doc); label != "" {
+		if err := fprint(out, "# %s\n\n", label); err != nil {
+			return err
+		}
+	}
 	if doc.Instructions != "" {
 		if r.useColors {
 			if err := fprint(out, "\033[1;36m# Instructions\033[0m\n"); err != nil {
@@ -91,6 +96,11 @@ type markdownRenderer struct {
 // Render writes the directory tree followed by a fenced block per file.
 func (r *markdownRenderer) Render(doc *Document, w io.Writer) error {
 	out, cw := sectionOut(w, r.sections)
+	if label := chunkLabel(doc); label != "" {
+		if err := fprint(out, "# %s\n\n", label); err != nil {
+			return err
+		}
+	}
 	if doc.Instructions != "" {
 		if err := fprint(out, "## Task / Instructions\n\n%s\n\n", doc.Instructions); err != nil {
 			return err

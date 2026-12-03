@@ -135,6 +135,28 @@ func TestFitToBudgetWithFallbackLazy(t *testing.T) {
 	}
 }
 
+// TestFitToBudgetOutlierUncompressibleKeepsFull guards a threshold below 1.0:
+// a single large file that cannot be signature-compressed must still be kept
+// in full when it fits the overall budget.
+func TestFitToBudgetOutlierUncompressibleKeepsFull(t *testing.T) {
+	files := []format.FileEntry{
+		{Path: "a.go", Content: []byte("a"), Tokens: 20, TokensFull: 20},
+		{Path: "b.md", Content: []byte("b"), Tokens: 40, TokensFull: 40},
+		{Path: "c.go", Content: []byte("c"), Tokens: 30, TokensFull: 30},
+	}
+	provide := func(format.FileEntry) ([]byte, int, bool) {
+		return nil, 0, false
+	}
+
+	kept, used := FitToBudgetWithFallbackLazy(files, 100, 0.5, provide)
+	if len(kept) != 3 || used != 90 {
+		t.Fatalf("kept %d files using %d tokens, want 3 and 90", len(kept), used)
+	}
+	if kept[1].Path != "b.md" || kept[1].IsCompressed || kept[1].Tokens != 40 {
+		t.Errorf("outlier = %+v, want uncompressed b.md with 40 tokens", kept[1])
+	}
+}
+
 func TestFitToBudgetWithFallback(t *testing.T) {
 	files := []format.FileEntry{
 		{

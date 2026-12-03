@@ -231,7 +231,7 @@ func FollowCandidates(files []format.FileEntry, graph map[string][]string, prefe
 	candidates := make([]selection.Candidate, 0, len(hits))
 	for _, h := range hits {
 		f := files[byEntry[h.Path]]
-		sc := preferred[f.Path]
+		sc := preferred[filepath.ToSlash(f.Path)]
 		candidates = append(candidates, selection.Candidate{
 			File:          f,
 			PreferredMode: modes[h.Path],

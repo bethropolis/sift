@@ -10,6 +10,7 @@ import (
 	"github.com/bethropolis/sift/internal/config"
 	"github.com/bethropolis/sift/internal/logger"
 	"github.com/bethropolis/sift/internal/scan"
+	"github.com/bethropolis/sift/internal/secrets"
 	"github.com/bethropolis/sift/internal/smart"
 )
 
@@ -51,12 +52,21 @@ type App struct {
 	modeOnce     sync.Once
 	modesMatcher *config.ModesMatcher
 
+	// secretOnce guards a scanner built from [secrets] overrides. Apps without
+	// overrides share the process-wide scanner.
+	secretOnce     sync.Once
+	secretInstance *secrets.Scanner
+
 	// archGraph is the optional directory-level dependency header built for
 	// the current render when cfg.IncludeGraph is set.
 	archGraph []string
 	// archGraphManual suppresses prepareArchitecture for callers that combine
 	// per-root graphs themselves (multi-root dumps).
 	archGraphManual bool
+
+	// part and parts describe a chunked document; zero means a single document.
+	part  int
+	parts int
 
 	// patch is the unified diff prepended to the current render by
 	// diff --with-context. It also reserves budget before any file body.

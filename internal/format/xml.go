@@ -15,7 +15,7 @@ type xmlRenderer struct {
 // structure tree, then each file's content wrapped in a CDATA section.
 func (r *xmlRenderer) Render(doc *Document, w io.Writer) error {
 	out, cw := sectionOut(w, r.sections)
-	if err := fprint(out, "<repository>\n"); err != nil {
+	if err := fprint(out, "<repository%s>\n", chunkAttr(doc)); err != nil {
 		return err
 	}
 
@@ -83,7 +83,10 @@ func (r *xmlRenderer) Render(doc *Document, w io.Writer) error {
 				lang = languageForPath(f.Path)
 			}
 			mode := "full"
-			if f.IsCompressed {
+			switch {
+			case f.IsOutline:
+				mode = "outline"
+			case f.IsCompressed:
 				mode = "signatures"
 			}
 

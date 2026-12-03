@@ -336,6 +336,32 @@ func TestRenderArchitectureGraph(t *testing.T) {
 	}
 }
 
+func TestLanguageForPath(t *testing.T) {
+	tests := []struct {
+		path string
+		want string
+	}{
+		{"Dockerfile", "dockerfile"},
+		{"deploy/Dockerfile.dev", "dockerfile"},
+		{"Makefile", "makefile"},
+		{"src/main.go", "go"},
+		{"types.pyi", "python"},
+		{"app.mjs", "javascript"},
+		{"app.cjs", "javascript"},
+		{"App.vue", "vue"},
+		{"App.svelte", "svelte"},
+		{"index.astro", "astro"},
+		{"main.dart", "dart"},
+		{"main.zig", "zig"},
+		{"unknown.zzz", ""},
+	}
+	for _, tc := range tests {
+		if got := languageForPath(tc.path); got != tc.want {
+			t.Errorf("languageForPath(%q) = %q, want %q", tc.path, got, tc.want)
+		}
+	}
+}
+
 func TestRenderDiffPatch(t *testing.T) {
 	doc := &Document{
 		Patch: "diff --git a/a.go b/a.go\n+new line",

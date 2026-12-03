@@ -175,6 +175,14 @@ func FitToBudgetWithFallbackLazy(files []format.FileEntry, budget int, threshold
 				// it.
 				sigContent, sigTokens, ok := signatureVariant(f, fullTokens, provide)
 				if !ok || sigTokens >= fullTokens {
+					// An uncompressible file, or one whose compressed form is
+					// no smaller, is still useful in full if it fits. Only
+					// drop it when even the full body exceeds the budget.
+					if used+fullTokens <= budget {
+						f.Tokens = fullTokens
+						kept = append(kept, f)
+						used += fullTokens
+					}
 					continue
 				}
 				if used+sigTokens <= budget {

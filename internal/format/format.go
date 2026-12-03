@@ -27,7 +27,11 @@ type FileEntry struct {
 	Content      []byte
 	Tokens       int
 	IsCompressed bool
-	Language     string
+	// IsOutline marks compressed content produced by outline mode, which
+	// drops doc comments as well as function bodies. Renderers use it to
+	// distinguish outline entries from signature entries.
+	IsOutline bool
+	Language  string
 
 	// Picker-only fields, populated by CollectPicker for the interactive TUI.
 	// SigContent is the signature-only (tree-sitter) rendering of Content.
@@ -60,6 +64,10 @@ type Document struct {
 	// Patch is an optional unified diff emitted before the files by
 	// sift diff --with-context.
 	Patch string
+	// Part and Parts describe a chunked document. Zero means a single document;
+	// otherwise Part is 1-based and Parts is the total number of chunks.
+	Part  int
+	Parts int
 }
 
 // Renderer renders a Document to w.
@@ -97,6 +105,22 @@ func NewRendererWithOptions(style Style, options RenderOptions) (Renderer, error
 	default:
 		return nil, fmt.Errorf("unknown output style %q", style)
 	}
+}
+
+// chunkAttr returns the XML attribute describing a document chunk.
+func chunkAttr(doc *Document) string {
+	if doc.Parts <= 0 {
+		return ""
+	}
+	return fmt.Sprintf(" part=\"%d/%d\"", doc.Part, doc.Parts)
+}
+
+// chunkLabel returns a human-readable chunk marker for text renderers.
+func chunkLabel(doc *Document) string {
+	if doc.Parts <= 0 {
+		return ""
+	}
+	return fmt.Sprintf("Part %d of %d", doc.Part, doc.Parts)
 }
 
 // ParseStyle converts a style string to a Style, defaulting to plain. Common

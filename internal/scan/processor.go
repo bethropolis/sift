@@ -159,6 +159,7 @@ func (p *Processor) Process(path string, content []byte, mode Mode) (format.File
 				SigContent:   cached.SigContent,
 				TokensSig:    cached.TokensSig,
 				IsCompressed: cached.IsCompressed,
+				IsOutline:    cached.IsOutline,
 				Language:     cached.Language,
 			}, nil
 		}
@@ -205,6 +206,7 @@ process:
 			entry.Content = content
 			entry.SigContent = content
 			entry.IsCompressed = true
+			entry.IsOutline = mode == ModeOutline
 			entry.Language = languageLabel(p, path)
 		}
 		// Reuse the guardrail's count when the content stayed verbatim;
@@ -237,6 +239,7 @@ process:
 			SigContent:   entry.SigContent,
 			TokensSig:    entry.TokensSig,
 			IsCompressed: entry.IsCompressed,
+			IsOutline:    entry.IsOutline,
 			Language:     entry.Language,
 		})
 	}

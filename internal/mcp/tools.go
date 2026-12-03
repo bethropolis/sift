@@ -207,7 +207,7 @@ func handlePackContextSession(ctx context.Context, args map[string]any, s *sessi
 
 	candidates := make([]selection.Candidate, 0, len(files))
 	for _, file := range files {
-		sc := preferred[file.Path]
+		sc := preferred[filepath.ToSlash(file.Path)]
 		candidates = append(candidates, selection.Candidate{
 			File:          file,
 			PreferredMode: sc.PreferredMode,

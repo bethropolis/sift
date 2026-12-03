@@ -199,7 +199,7 @@ func streamScan(ctx context.Context, application *app.App, preferredModes map[st
 
 			rankBatch := make([]tui.Item, 0, len(snapshot))
 			for _, f := range snapshot {
-				res := scores[f.Path]
+				res := scores[filepath.ToSlash(f.Path)]
 				rankBatch = append(rankBatch, tui.Item{
 					Path:          f.Path,
 					RankScore:     f.RankScore,

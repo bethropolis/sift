@@ -262,7 +262,7 @@ func ReadPreviewWithCache(root string, relativePath string, mode string, maxByte
 	}
 	if cfg.SecretScan {
 		var detections []secrets.Detection
-		body, detections = secrets.Default().RedactContent(body)
+		body, detections = scannerForConfig(cfg).RedactContentWithPath(relativePath, body)
 		redactions = len(detections)
 	}
 	tokens = entry.TokensFull

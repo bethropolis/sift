@@ -535,7 +535,7 @@ func (s *Server) handleSmartSelect(w http.ResponseWriter, r *http.Request) {
 
 	candidates := make([]selection.Candidate, 0, len(files))
 	for _, file := range files {
-		sc := preferred[file.Path]
+		sc := preferred[filepath.ToSlash(file.Path)]
 		candidates = append(candidates, selection.Candidate{
 			File:          file,
 			PreferredMode: sc.PreferredMode,

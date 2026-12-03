@@ -11,9 +11,9 @@ import (
 	"time"
 
 	"github.com/bethropolis/sift/internal/clipboard"
+	"github.com/bethropolis/sift/internal/config"
 	"github.com/bethropolis/sift/internal/format"
 	"github.com/bethropolis/sift/internal/highlight"
-	"github.com/bethropolis/sift/internal/secrets"
 	"github.com/bethropolis/sift/internal/summary"
 	"github.com/bethropolis/sift/internal/tokenize"
 	"github.com/bethropolis/sift/internal/walker"
@@ -25,12 +25,13 @@ import (
 // baseline, so recorded counts match the document instead of the pre-budget,
 // pre-redaction collection.
 type RenderMetrics struct {
-	Files       int
-	FullCount   int
-	SigCount    int
-	Tokens      int
-	PatchTokens int
-	Secrets     int
+	Files        int
+	FullCount    int
+	SigCount     int
+	OutlineCount int
+	Tokens       int
+	PatchTokens  int
+	Secrets      int
 }
 
 // Render applies the token budget to files and writes the rendered document.
@@ -262,12 +263,12 @@ func (a *App) renderDocument(files []format.FileEntry, prompt string, w io.Write
 	patchSecrets := 0
 	if scanSecrets && a.cfg.SecretScan && !a.cfg.ForceSecrets {
 		start := time.Now()
-		files = secrets.Default().RedactSelectedFiles(files)
+		files = a.secretScanner().RedactSelectedFiles(files)
 		// Redaction shortens content, so the pre-redaction token count is stale.
 		// Recount redacted files so the totals match what is emitted.
 		a.recountRedactedTokens(files)
 		if patch != "" {
-			redacted, detections := secrets.Default().RedactContent([]byte(patch))
+			redacted, detections := a.secretScanner().RedactContentWithPath("", []byte(patch))
 			patch = string(redacted)
 			patchSecrets = len(detections)
 		}
@@ -280,9 +281,12 @@ func (a *App) renderDocument(files []format.FileEntry, prompt string, w io.Write
 		metrics.Files++
 		metrics.Tokens += f.Tokens
 		metrics.Secrets += f.SecretCount
-		if f.IsCompressed {
+		switch {
+		case f.IsOutline:
+			metrics.OutlineCount++
+		case f.IsCompressed:
 			metrics.SigCount++
-		} else {
+		default:
 			metrics.FullCount++
 		}
 	}
@@ -306,6 +310,8 @@ func (a *App) renderDocument(files []format.FileEntry, prompt string, w io.Write
 		Instructions:      prompt,
 		ArchitectureGraph: a.archGraph,
 		Patch:             patch,
+		Part:              a.part,
+		Parts:             a.parts,
 	}
 	start := time.Now()
 	err = renderer.Render(doc, w)
@@ -387,6 +393,7 @@ func (a *App) renderWithPrompt(files []format.FileEntry, skippedItems []walker.S
 		FileCount:         metrics.Files,
 		FullCount:         metrics.FullCount,
 		SigCount:          metrics.SigCount,
+		OutlineCount:      metrics.OutlineCount,
 		SkippedCount:      len(skippedItems),
 		TotalTokens:       int64(metrics.Tokens),
 		Budget:            a.cfg.Budget,
@@ -397,7 +404,7 @@ func (a *App) renderWithPrompt(files []format.FileEntry, skippedItems []walker.S
 		SecretCount:       metrics.Secrets,
 		FallbackMode:      a.cfg.FallbackMode,
 		FallbackThreshold: a.cfg.FallbackThreshold,
-		FallbackApplied:   metrics.SigCount > 0 && a.cfg.FallbackMode == "signatures",
+		FallbackApplied:   metrics.SigCount+metrics.OutlineCount > 0 && config.CanonicalMode(a.cfg.FallbackMode) != "",
 	}
 
 	// When dumping to stdout (-o - or empty output), send the human summary to stderr

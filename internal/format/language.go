@@ -28,13 +28,22 @@ func negotiateFence(content []byte) string {
 	return strings.Repeat("`", n)
 }
 
-// languageForPath maps a file extension to a language tag.
+// languageForPath maps a file name or extension to a language tag. Extensionless
+// files such as Dockerfile and Makefile are matched by their base name.
 func languageForPath(path string) string {
-	ext := strings.ToLower(strings.TrimPrefix(filepath.Ext(path), "."))
-	if lang, ok := fenceLanguages[ext]; ok {
+	base := strings.ToLower(filepath.Base(path))
+	if lang, ok := fenceLanguages[base]; ok {
 		return lang
 	}
-	return ""
+	for _, prefix := range []string{"dockerfile.", "makefile."} {
+		if strings.HasPrefix(base, prefix) {
+			if lang, ok := fenceLanguages[strings.TrimSuffix(prefix, ".")]; ok {
+				return lang
+			}
+		}
+	}
+	ext := strings.ToLower(strings.TrimPrefix(filepath.Ext(base), "."))
+	return fenceLanguages[ext]
 }
 
 var fenceLanguages = map[string]string{
@@ -45,6 +54,14 @@ var fenceLanguages = map[string]string{
 	"ts":         "typescript",
 	"tsx":        "tsx",
 	"py":         "python",
+	"pyi":        "python",
+	"mjs":        "javascript",
+	"cjs":        "javascript",
+	"vue":        "vue",
+	"svelte":     "svelte",
+	"astro":      "astro",
+	"dart":       "dart",
+	"zig":        "zig",
 	"rb":         "ruby",
 	"php":        "php",
 	"java":       "java",

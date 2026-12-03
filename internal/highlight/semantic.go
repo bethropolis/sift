@@ -228,21 +228,15 @@ func parseLine(language, line string, state *scanState) []Span {
 			}
 			continue
 		}
+		if line[i] == '\'' && singleQuoteEnd(line, i) < 0 {
+			appendSpan(i, i+1, TokenPlain)
+			i++
+			continue
+		}
 		if line[i] == '"' || line[i] == '\'' || line[i] == '`' {
 			quote := line[i]
 			start := i
-			i++
-			for i < len(line) {
-				if line[i] == '\\' && i+1 < len(line) {
-					i += 2
-					continue
-				}
-				if line[i] == quote {
-					i++
-					break
-				}
-				i++
-			}
+			i = quoteEnd(line, i, quote)
 			kind := TokenString
 			if language == "json" {
 				j := i
@@ -417,6 +411,9 @@ func ansiStyle(style TokenStyle) string {
 func ansiStyleProfile(style TokenStyle, profile ColorProfile) string {
 	if profile == ProfileNone || style.Foreground == "" {
 		return ""
+	}
+	if strings.HasPrefix(style.Foreground, "sgr:") {
+		return strings.TrimPrefix(style.Foreground, "sgr:")
 	}
 	mods := make([]string, 0, 4)
 	if style.Bold {

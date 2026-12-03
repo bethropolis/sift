@@ -31,6 +31,7 @@ type diskEntry struct {
 	TokensFull   int    `json:"tokens_full"`
 	TokensSig    int    `json:"tokens_sig"`
 	IsCompressed bool   `json:"compressed"`
+	IsOutline    bool   `json:"outline"`
 	Language     string `json:"language"`
 	SigContent   []byte `json:"sig,omitempty"`
 }
@@ -109,6 +110,7 @@ func (d *DiskCache) Get(hash [32]byte, mode Mode, model, language string) (Cache
 		TokensFull:   entry.TokensFull,
 		TokensSig:    entry.TokensSig,
 		IsCompressed: entry.IsCompressed,
+		IsOutline:    entry.IsOutline,
 		Language:     entry.Language,
 		SigContent:   entry.SigContent,
 	}, true
@@ -131,6 +133,7 @@ func (d *DiskCache) Put(hash [32]byte, mode Mode, model, language string, result
 		TokensFull:   result.TokensFull,
 		TokensSig:    result.TokensSig,
 		IsCompressed: result.IsCompressed,
+		IsOutline:    result.IsOutline,
 		Language:     result.Language,
 		SigContent:   result.SigContent,
 	}

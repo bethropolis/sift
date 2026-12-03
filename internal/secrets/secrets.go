@@ -5,6 +5,8 @@ import (
 	"bytes"
 	"container/list"
 	"crypto/sha256"
+	"fmt"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"strings"
@@ -38,9 +40,18 @@ type Rule struct {
 	Regex    *regexp.Regexp
 }
 
+// Options configures a Scanner with project-specific overrides on top of the
+// generated rules. ExtraPatterns add rules; AllowlistPaths suppresses scanning
+// for files such as testdata containing deliberate fake credentials.
+type Options struct {
+	AllowlistPaths []string
+	ExtraPatterns  []string
+}
+
 // Scanner scans content against the compiled gitleaks rules.
 type Scanner struct {
-	rules []Rule
+	rules     []Rule
+	allowlist []*regexp.Regexp
 
 	// prepared lazily lowercases every rule keyword exactly once, so the
 	// per-file hot path never re-lowercases the same literals for every rule.
@@ -62,6 +73,56 @@ var (
 // owns its clean-content memo; long-lived callers should use Default.
 func New() *Scanner {
 	return &Scanner{rules: CompiledRules, clean: newCleanCache(cleanCacheEntries)}
+}
+
+// NewWithOptions builds a scanner with project-specific overrides. Invalid
+// extra patterns or allowlist globs are reported instead of silently ignored.
+func NewWithOptions(opts Options) (*Scanner, error) {
+	scanner := New()
+	for i, pattern := range opts.ExtraPatterns {
+		re, err := regexp.Compile(pattern)
+		if err != nil {
+			return nil, fmt.Errorf("extra_patterns[%d]: %w", i, err)
+		}
+		scanner.rules = append(scanner.rules, Rule{Name: fmt.Sprintf("custom-%d", i+1), Regex: re})
+	}
+	for i, pattern := range opts.AllowlistPaths {
+		re, err := allowlistRegex(pattern)
+		if err != nil {
+			return nil, fmt.Errorf("allowlist_paths[%d]: %w", i, err)
+		}
+		scanner.allowlist = append(scanner.allowlist, re)
+	}
+	return scanner, nil
+}
+
+// allowlistRegex converts a slash-separated glob into an anchored regex.
+// "**/" matches zero or more path segments and "*" stays within a segment.
+func allowlistRegex(pattern string) (*regexp.Regexp, error) {
+	pattern = strings.ReplaceAll(filepath.ToSlash(strings.TrimSpace(pattern)), "\\", "/")
+	var b strings.Builder
+	b.WriteString("^")
+	for i := 0; i < len(pattern); {
+		switch {
+		case strings.HasPrefix(pattern[i:], "**/"):
+			b.WriteString("(?:.*/)?")
+			i += 3
+		case strings.HasPrefix(pattern[i:], "**"):
+			b.WriteString(".*")
+			i += 2
+		case pattern[i] == '*':
+			b.WriteString("[^/]*")
+			i++
+		case pattern[i] == '?':
+			b.WriteString("[^/]")
+			i++
+		default:
+			b.WriteString(regexp.QuoteMeta(string(pattern[i])))
+			i++
+		}
+	}
+	b.WriteString("$")
+	return regexp.Compile(b.String())
 }
 
 // Default returns the process-wide scanner. Its prepared keyword tables and
@@ -150,7 +211,25 @@ func (s *Scanner) prepare() {
 // is returned untouched; the working copy is materialized only when the first
 // rule matches.
 func (s *Scanner) RedactContent(content []byte) ([]byte, []Detection) {
-	if len(content) == 0 {
+	return s.RedactContentWithPath("", content)
+}
+
+// RedactContentWithPath is RedactContent with allowlist_path support. Files
+// matching an allowlist glob are returned untouched.
+func (s *Scanner) RedactContentWithPath(path string, content []byte) ([]byte, []Detection) {
+	if s != nil && len(s.allowlist) > 0 {
+		path = filepath.ToSlash(path)
+		for _, re := range s.allowlist {
+			if re.MatchString(path) {
+				return content, nil
+			}
+		}
+	}
+	return s.redactContent(content)
+}
+
+func (s *Scanner) redactContent(content []byte) ([]byte, []Detection) {
+	if s == nil || len(content) == 0 {
 		return content, nil
 	}
 	s.prepare()
@@ -304,7 +383,7 @@ func (s *Scanner) RedactSelectedFiles(files []format.FileEntry) []format.FileEnt
 		go func() {
 			defer wg.Done()
 			for idx := range jobs {
-				sanitized, detections := s.RedactContent(out[idx].Content)
+				sanitized, detections := s.RedactContentWithPath(out[idx].Path, out[idx].Content)
 				out[idx].Content = sanitized
 				out[idx].SecretCount = len(detections)
 			}

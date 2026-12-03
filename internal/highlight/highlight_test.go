@@ -92,6 +92,37 @@ func TestRenderLineTrailingEscapeDoesNotPanic(t *testing.T) {
 	}
 }
 
+func TestSingleQuotesDoNotSwallowLifetimesOrApostrophes(t *testing.T) {
+	state := &scanState{}
+	lines := []string{
+		"fn borrow<'a>(x: &'a str) -> &'a str { x }",
+		"let quote = 'a';",
+		"let prose = \"don't panic\";",
+	}
+	for _, line := range lines {
+		for _, span := range parseLine("rust", line, state) {
+			if span.Start < 0 || span.End > len(line) || span.Start > span.End {
+				t.Fatalf("invalid span %+v for %q", span, line)
+			}
+			if span.Kind == TokenString && line[span.Start] == '\'' {
+				inner := line[span.Start+1 : span.End-1]
+				if strings.Contains(inner, " ") || strings.HasPrefix(inner, "a>") {
+					t.Errorf("apostrophe styled as string in %q: %+v", line, span)
+				}
+			}
+		}
+	}
+	if end := singleQuoteEnd("let prose = don't stop here", 15); end >= 0 {
+		t.Errorf("prose apostrophe treated as a string: end=%d", end)
+	}
+	if end := singleQuoteEnd("'static", 0); end >= 0 {
+		t.Errorf("Rust lifetime treated as a string: end=%d", end)
+	}
+	if end := singleQuoteEnd("'a'", 0); end != 3 {
+		t.Errorf("char literal end = %d, want 3", end)
+	}
+}
+
 func stripANSI(s string) string {
 	b := &strings.Builder{}
 	for i := 0; i < len(s); i++ {

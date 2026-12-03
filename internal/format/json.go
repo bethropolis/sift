@@ -19,6 +19,8 @@ type jsonDoc struct {
 	Instructions string          `json:"instructions,omitempty"`
 	Architecture []string        `json:"architecture,omitempty"`
 	Diff         string          `json:"diff,omitempty"`
+	Part         int             `json:"part,omitempty"`
+	Parts        int             `json:"parts,omitempty"`
 	Files        []JSONFileEntry `json:"files"`
 }
 
@@ -37,7 +39,7 @@ func (r *jsonRenderer) Render(doc *Document, w io.Writer) error {
 		})
 	}
 
-	if doc.Instructions == "" && len(doc.ArchitectureGraph) == 0 && doc.Patch == "" {
+	if doc.Instructions == "" && len(doc.ArchitectureGraph) == 0 && doc.Patch == "" && doc.Parts == 0 {
 		if len(entries) == 0 {
 			return fprint(w, "[]\n")
 		}
@@ -48,7 +50,14 @@ func (r *jsonRenderer) Render(doc *Document, w io.Writer) error {
 		return fprint(w, "%s\n", data)
 	}
 
-	data, err := json.MarshalIndent(jsonDoc{Instructions: doc.Instructions, Architecture: doc.ArchitectureGraph, Diff: doc.Patch, Files: entries}, "", "  ")
+	data, err := json.MarshalIndent(jsonDoc{
+		Instructions: doc.Instructions,
+		Architecture: doc.ArchitectureGraph,
+		Diff:         doc.Patch,
+		Part:         doc.Part,
+		Parts:        doc.Parts,
+		Files:        entries,
+	}, "", "  ")
 	if err != nil {
 		return fmt.Errorf("format: marshal json: %w", err)
 	}

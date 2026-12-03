@@ -522,7 +522,7 @@ func (r *Ranker) moduleRoot() string {
 // ApplyRankScores writes the computed scores back into the entries.
 func ApplyRankScores(files []format.FileEntry, results map[string]rank.FileScoreResult) {
 	for i := range files {
-		r := results[files[i].Path]
+		r := results[filepath.ToSlash(files[i].Path)]
 		files[i].RankScore = r.Score
 		files[i].GitStatus = r.Status
 	}

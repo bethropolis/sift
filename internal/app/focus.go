@@ -34,6 +34,7 @@ func OutlineEntry(entry format.FileEntry, tokenizeModel string) (format.FileEntr
 	entry.Content = content
 	entry.Tokens = tokens
 	entry.IsCompressed = true
+	entry.IsOutline = true
 	entry.Language = languageForEntry(entry)
 	return entry, nil
 }

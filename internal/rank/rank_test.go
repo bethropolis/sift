@@ -154,6 +154,31 @@ func TestCommitsBetween(t *testing.T) {
 	}
 }
 
+func TestParseRange(t *testing.T) {
+	tests := []struct {
+		spec      string
+		from      string
+		to        string
+		tripleDot bool
+		ok        bool
+	}{
+		{"main..feature", "main", "feature", false, true},
+		{"main...HEAD", "main", "HEAD", true, true},
+		{"main..", "main", "HEAD", false, true},
+		{"main...", "main", "HEAD", true, true},
+		{"HEAD", "", "", false, false},
+		{"--output=x..HEAD", "", "", false, false},
+		{"a b..HEAD", "", "", false, false},
+	}
+	for _, tc := range tests {
+		from, to, tripleDot, ok := ParseRange(tc.spec)
+		if from != tc.from || to != tc.to || tripleDot != tc.tripleDot || ok != tc.ok {
+			t.Errorf("ParseRange(%q) = %q, %q, %v, %v; want %q, %q, %v, %v",
+				tc.spec, from, to, tripleDot, ok, tc.from, tc.to, tc.tripleDot, tc.ok)
+		}
+	}
+}
+
 func TestHead(t *testing.T) {
 	dir := initRepo(t)
 	g := New(dir)

@@ -1,6 +1,7 @@
 package secrets
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"regexp"
 	"strings"
@@ -16,6 +17,31 @@ pQrStUvWxYzQ1B2C3D4E5F6G7H8I9J0K1L2M3N4O5P6Q7R8S9T0U1V2W3X4Y5Z6A7B8C9D0
 E1F2G3H4I5J6K7L8M9N0O1P2Q3R4S5T6U7V8W9X0Y1Z2A3B4C5D6E7F8G9H0I1J2K3L4M5
 -----END RSA PRIVATE KEY-----
 `
+
+func TestConfigurableOverrides(t *testing.T) {
+	opts := Options{
+		AllowlistPaths: []string{"testdata/**/fake.go", "**/fixtures/*.json"},
+		ExtraPatterns:  []string{"CORP_[A-Z0-9]{6}"},
+	}
+	scanner, err := NewWithOptions(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	content := []byte("token = CORP_ABC123\n")
+	redacted, detections := scanner.RedactContentWithPath("internal/app/main.go", content)
+	if len(detections) != 1 || bytes.Equal(redacted, content) {
+		t.Fatalf("extra pattern not applied: %q, %+v", redacted, detections)
+	}
+	for _, path := range []string{"testdata/nested/fake.go", "pkg/fixtures/keys.json"} {
+		untouched, found := scanner.RedactContentWithPath(path, content)
+		if len(found) != 0 || !bytes.Equal(untouched, content) {
+			t.Errorf("allowlist %s redacted: %q, %+v", path, untouched, found)
+		}
+	}
+	if _, err := NewWithOptions(Options{ExtraPatterns: []string{"["}}); err == nil {
+		t.Error("invalid extra pattern accepted")
+	}
+}
 
 func TestRedactContent(t *testing.T) {
 	s := New()

@@ -49,6 +49,8 @@ const defaultMaxBytes = 256 * 1024
 
 // Render highlights complete content. It is intended for a terminal writer;
 // callers must decide whether their output is a TTY before enabling it.
+// Rendering goes through the semantic parser so CLI output gets the same
+// multi-language token classes as the TUI preview.
 func Render(path string, content []byte, options Options) string {
 	if !options.Enabled || options.Theme == ThemeNone || len(content) == 0 {
 		return string(content)
@@ -60,11 +62,40 @@ func Render(path string, content []byte, options Options) string {
 	if len(content) > maxBytes || !supported(path) {
 		return string(content)
 	}
+	doc := Parse(path, content, options)
+	syntax := syntaxPaletteFromOptions(options)
+	options.Syntax = &syntax
 	lines := strings.Split(string(content), "\n")
-	for i, line := range lines {
-		lines[i] = RenderLine(path, line, options)
+	for i := range lines {
+		lines[i] = RenderDocumentLine(doc, i, options)
 	}
 	return strings.Join(lines, "\n")
+}
+
+// syntaxPaletteFromOptions returns the caller's semantic palette when set,
+// otherwise derives one from the legacy terminal palette so Render and the
+// TUI preview agree on token classes.
+func syntaxPaletteFromOptions(options Options) SyntaxPalette {
+	if options.Syntax != nil && len(*options.Syntax) > 0 {
+		return *options.Syntax
+	}
+	legacy := profilePalette(palette(options.Theme), options.Profile)
+	return SyntaxPalette{
+		TokenKeyword: tokenStyleFromSGR(legacy.Keyword),
+		TokenString:  tokenStyleFromSGR(legacy.String),
+		TokenNumber:  tokenStyleFromSGR(legacy.Number),
+		TokenComment: tokenStyleFromSGR(legacy.Comment),
+		TokenType:    tokenStyleFromSGR(legacy.TypeName),
+	}
+}
+
+// tokenStyleFromSGR preserves a legacy palette's exact SGR sequence so CLI
+// output does not change when it moves to the semantic renderer.
+func tokenStyleFromSGR(sgr string) TokenStyle {
+	if sgr == "" {
+		return TokenStyle{}
+	}
+	return TokenStyle{Foreground: "sgr:" + sgr}
 }
 
 // RenderLine highlights one line. Keeping this operation line-local makes it
@@ -95,23 +126,15 @@ func RenderLine(path, line string, options Options) string {
 		if matchedComment {
 			break
 		}
+		if line[i] == '\'' && singleQuoteEnd(line, i) < 0 {
+			// Rust lifetimes and prose apostrophes are not string literals.
+			b.WriteByte(line[i])
+			i++
+			continue
+		}
 		if line[i] == '"' || line[i] == '\'' || line[i] == '`' {
 			quote := line[i]
-			j := i + 1
-			for j < len(line) {
-				if line[j] == '\\' {
-					j += 2
-					if j > len(line) {
-						j = len(line)
-					}
-					continue
-				}
-				if line[j] == quote {
-					j++
-					break
-				}
-				j++
-			}
+			j := quoteEnd(line, i, quote)
 			b.WriteString(styles.String)
 			b.WriteString(line[i:j])
 			b.WriteString(reset)
@@ -159,6 +182,51 @@ func RenderLine(path, line string, options Options) string {
 }
 
 const reset = "\033[0m"
+
+// quoteEnd returns the index just after the closing quote, or len(line) when
+// the quote is unterminated on this line.
+func quoteEnd(line string, start int, quote byte) int {
+	j := start + 1
+	for j < len(line) {
+		if line[j] == '\\' {
+			j += 2
+			if j > len(line) {
+				return len(line)
+			}
+			continue
+		}
+		if line[j] == quote {
+			return j + 1
+		}
+		j++
+	}
+	return len(line)
+}
+
+// singleQuoteEnd reports the end of a single-quoted char or short string. It
+// rejects Rust lifetimes ('a, 'static) and prose apostrophes, which have no
+// nearby closing quote with non-blank contents.
+func singleQuoteEnd(line string, start int) int {
+	j := start + 1
+	for j < len(line) {
+		c := line[j]
+		if c == '"' || c == '`' || c == ' ' || c == '\t' {
+			return -1
+		}
+		if c == '\\' && j+1 < len(line) {
+			j += 2
+			continue
+		}
+		if c == '\'' {
+			return j + 1
+		}
+		j++
+		if j-start > 9 {
+			return -1
+		}
+	}
+	return -1
+}
 
 func profilePalette(palette Palette, profile ColorProfile) Palette {
 	if profile != ProfileNone {

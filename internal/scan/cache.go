@@ -19,6 +19,7 @@ type CachedResult struct {
 	SigContent   []byte
 	TokensSig    int
 	IsCompressed bool
+	IsOutline    bool
 	Language     string
 }
 
