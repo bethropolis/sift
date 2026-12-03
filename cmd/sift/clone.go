@@ -15,6 +15,13 @@ import (
 	"github.com/bethropolis/sift/internal/gitclone"
 )
 
+// These seams keep clone tests independent of network and git. Production
+// always uses the real gitclone helpers.
+var (
+	runGitClone  = gitclone.Clone
+	newCloneTemp = gitclone.NewTemp
+)
+
 // newCloneCmd shallow-clones a repository and dumps its context.
 func newCloneCmd(cfg *config.Config) *cobra.Command {
 	var cloneDepth int
@@ -35,9 +42,6 @@ already does: credential helpers, ssh keys, and the ssh agent.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if cloneDepth < 1 {
 				return fmt.Errorf("--depth must be at least 1")
-			}
-			if err := applyProfile(cfg, cmd); err != nil {
-				return err
 			}
 			cwd, err := os.Getwd()
 			if err != nil {
@@ -63,7 +67,7 @@ already does: credential helpers, ssh keys, and the ssh agent.`,
 				}
 				repoDir = cwd
 			} else {
-				tmp, err := gitclone.NewTemp("repo")
+				tmp, err := newCloneTemp("repo")
 				if err != nil {
 					return err
 				}
@@ -72,7 +76,7 @@ already does: credential helpers, ssh keys, and the ssh agent.`,
 			}
 
 			// Interactive: git may prompt on this terminal (credentials, host keys).
-			if err := gitclone.Clone(cmd.Context(), gitclone.Options{
+			if err := runGitClone(cmd.Context(), gitclone.Options{
 				URL:         args[0],
 				Branch:      cloneBranch,
 				Depth:       cloneDepth,
@@ -84,7 +88,14 @@ already does: credential helpers, ssh keys, and the ssh agent.`,
 				return err
 			}
 
+			// Resolve config only after the checkout exists: a temporary clone
+			// must see the cloned repo's .sift.toml, never the caller's cwd one.
+			// --here clones into cwd, so that file is the cloned repo's config
+			// and is intentionally still honored.
 			cfg.RootDir = repoDir
+			if err := applyProfile(cfg, cmd); err != nil {
+				return err
+			}
 			if cfg.OutputFile != "" && cfg.OutputFile != "-" && !filepath.IsAbs(cfg.OutputFile) {
 				cfg.OutputFile = filepath.Join(cwd, cfg.OutputFile)
 			}
@@ -99,12 +110,21 @@ already does: credential helpers, ssh keys, and the ssh agent.`,
 			if err != nil && !errors.Is(err, context.DeadlineExceeded) {
 				return err
 			}
-			metrics, err := application.RenderWithMetrics(files, skipped, time.Since(start), err)
+			var metrics app.RenderMetrics
+			var rendered []byte
+			if historyEnabled(cfg) {
+				metrics, rendered, err = application.RenderWithMetricsCaptured(files, skipped, time.Since(start), err)
+			} else {
+				metrics, err = application.RenderWithMetrics(files, skipped, time.Since(start), err)
+			}
 			if err != nil {
 				return err
 			}
-			// A temporary clone is deleted when this command returns, so recording it
-			// would leave a permanently dangling project in state.json.
+			// Archive every clone render, including temporary checkouts: the
+			// document is cached history even though the checkout is deleted.
+			recordHistoryAt(cfg, repoDir, historyOutputPath(application), "clone", rendered, metrics)
+			// A temporary clone is deleted when this command returns, so only a
+			// persistent --here checkout updates the delta baseline in state.json.
 			if cloneHere {
 				if err := recordRenderMetrics(repoDir, metrics, "HEAD"); err != nil {
 					application.LogError("Failed to record dump state: %v", err)

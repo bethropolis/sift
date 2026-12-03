@@ -95,11 +95,12 @@ func closeTargetRuns(runs []*targetRun) {
 }
 
 // renderTargetRuns collects and renders each prepared target, printing one
-// concise summary line per target unless quiet.
-func renderTargetRuns(runs []*targetRun) error {
+// concise summary line per target unless quiet. When writeHistory is false,
+// renders are never archived, as required by long-running commands like watch.
+func renderTargetRuns(runs []*targetRun, writeHistory bool) error {
 	for _, run := range runs {
 		if len(run.roots) > 1 {
-			if err := renderMultiRoot(run.cfg, run.roots); err != nil {
+			if err := renderMultiRoot(run.cfg, run.roots, writeHistory); err != nil {
 				return fmt.Errorf("target %q: %w", run.name, err)
 			}
 			continue
@@ -112,7 +113,7 @@ func renderTargetRuns(runs []*targetRun) error {
 		var metrics app.RenderMetrics
 		var rendered []byte
 		var renderErr error
-		if historyEnabled(run.cfg) {
+		if writeHistory && historyEnabled(run.cfg) {
 			metrics, rendered, renderErr = run.app.RenderEntriesWithMetricsCaptured(files, skipped, time.Since(start), err)
 		} else {
 			metrics, renderErr = run.app.RenderEntriesWithMetrics(files, skipped, time.Since(start), err)
@@ -123,7 +124,9 @@ func renderTargetRuns(runs []*targetRun) error {
 		if err != nil && !errors.Is(err, context.DeadlineExceeded) {
 			return fmt.Errorf("target %q: %w", run.name, err)
 		}
-		recordHistory(run.app, "dump", rendered, metrics)
+		if writeHistory {
+			recordHistory(run.app, "dump", rendered, metrics)
+		}
 		if recordErr := recordRenderMetrics(run.cfg.RootDir, metrics, "HEAD"); recordErr != nil {
 			run.app.LogError("Failed to record dump state: %v", recordErr)
 		}
@@ -140,8 +143,9 @@ func renderTargetRuns(runs []*targetRun) error {
 
 // renderMultiRoot scans each root independently, namespaces its paths under a
 // unique label, and renders the combined entry set through one document. One
-// root keeps the historical unnamespaced behavior.
-func renderMultiRoot(cfg *config.Config, roots []string) error {
+// root keeps the historical unnamespaced behavior. When writeHistory is false,
+// the render is not archived.
+func renderMultiRoot(cfg *config.Config, roots []string, writeHistory bool) error {
 	if len(roots) == 0 {
 		return fmt.Errorf("no roots to scan")
 	}
@@ -182,6 +186,7 @@ func renderMultiRoot(cfg *config.Config, roots []string) error {
 	allFiles := make([]format.FileEntry, 0)
 	allSkipped := make([]walker.SkippedItem, 0)
 	var archEdges []string
+	var collectErr error
 	start := time.Now()
 	for i, root := range absRoots {
 		runCfg := *cfg
@@ -201,8 +206,13 @@ func renderMultiRoot(cfg *config.Config, roots []string) error {
 		}
 		files, skipped, err := application.Collect()
 		application.Close()
-		if err != nil && !errors.Is(err, context.DeadlineExceeded) {
-			return err
+		if err != nil {
+			if !errors.Is(err, context.DeadlineExceeded) {
+				return err
+			}
+			if collectErr == nil {
+				collectErr = err
+			}
 		}
 		if cfg.IncludeGraph && len(files) > 0 {
 			ranker := app.NewRankerWithWeights(root, app.WeightsFromScoring(cfg.Scoring))
@@ -213,7 +223,10 @@ func renderMultiRoot(cfg *config.Config, roots []string) error {
 			files[j].Path = labels[i] + "/" + filepath.ToSlash(files[j].Path)
 		}
 		allFiles = append(allFiles, files...)
-		allSkipped = append(allSkipped, skipped...)
+		for _, item := range skipped {
+			item.Path = labels[i] + "/" + filepath.ToSlash(item.Path)
+			allSkipped = append(allSkipped, item)
+		}
 	}
 	sort.SliceStable(allFiles, func(i, j int) bool {
 		if allFiles[i].RankScore != allFiles[j].RankScore {
@@ -235,15 +248,17 @@ func renderMultiRoot(cfg *config.Config, roots []string) error {
 	var metrics app.RenderMetrics
 	var rendered []byte
 	var renderErr error
-	if historyEnabled(&topCfg) {
-		metrics, rendered, renderErr = top.RenderEntriesWithMetricsCaptured(allFiles, allSkipped, time.Since(start), nil)
+	if writeHistory && historyEnabled(&topCfg) {
+		metrics, rendered, renderErr = top.RenderEntriesWithMetricsCaptured(allFiles, allSkipped, time.Since(start), collectErr)
 	} else {
-		metrics, renderErr = top.RenderEntriesWithMetrics(allFiles, allSkipped, time.Since(start), nil)
+		metrics, renderErr = top.RenderEntriesWithMetrics(allFiles, allSkipped, time.Since(start), collectErr)
 	}
 	if renderErr != nil {
 		return renderErr
 	}
-	recordHistory(top, "dump", rendered, metrics)
+	if writeHistory {
+		recordHistory(top, "dump", rendered, metrics)
+	}
 	return nil
 }
 

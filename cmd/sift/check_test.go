@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -43,6 +44,53 @@ budget = "100k"
 	out := buf.String()
 	if !strings.Contains(out, "is valid") && !strings.Contains(out, "✓") {
 		// Output went to stdout directly
+	}
+}
+
+func TestConfigShowResolvesProfileAndTarget(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	if err := os.WriteFile(filepath.Join(root, ".sift.toml"), []byte(`
+[sift]
+style = "xml"
+budget = 1000
+
+[profiles.review]
+style = "plain"
+prompt = "Review this code"
+
+[[targets]]
+name = "docs"
+output = "docs.xml"
+prompt = "Docs prompt"
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	text, err := runSift(t, "config", "show", "--profile", "review")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Style:", "plain", "Budget:", "1,000", "Review this code"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("config show output missing %q:\n%s", want, text)
+		}
+	}
+
+	jsonText, err := runSift(t, "config", "show", "--target", "docs", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var report configShowReport
+	if err := json.Unmarshal([]byte(jsonText), &report); err != nil {
+		t.Fatalf("invalid config show JSON: %v\n%s", err, jsonText)
+	}
+	if report.Target != "docs" || report.Output != "docs.xml" || report.Prompt != "Docs prompt" {
+		t.Errorf("unexpected resolved report: %+v", report)
+	}
+	if len(report.Targets) != 1 || report.Targets[0] != "docs" {
+		t.Errorf("targets = %v", report.Targets)
 	}
 }
 

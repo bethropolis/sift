@@ -50,7 +50,7 @@ Use "sift dump" for a one-shot scan of the current directory.`,
 		newConfigCmd(cfg),
 		newCloneCmd(cfg),
 		newCompletionCmd(),
-		newCopyCmd(),
+		newCopyCmd(cfg),
 		newDeltaCmd(cfg),
 		newDesktopCmd(cfg),
 		newDiffCmd(cfg),
@@ -78,6 +78,9 @@ func applyProfile(cfg *config.Config, cmd *cobra.Command) error {
 	opts := []config.ResolveOption{}
 	if cfg.Target != "" {
 		opts = append(opts, config.WithTarget(cfg.Target))
+	}
+	if cfg.PromptRef != "" {
+		opts = append(opts, config.WithPromptRef(cfg.PromptRef))
 	}
 	return config.ResolveConfig(cfg, cmd.Flags(), opts...)
 }

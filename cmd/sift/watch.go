@@ -56,7 +56,7 @@ func newWatchCmd(cfg *config.Config) *cobra.Command {
 				if err != nil {
 					return fmt.Errorf("invalid root directory path '%s': %w", cfg.RootDir, err)
 				}
-				if err := renderTargetRuns(runs); err != nil {
+				if err := renderTargetRuns(runs, false); err != nil {
 					return err
 				}
 				outputs := map[string]bool{}
@@ -76,7 +76,7 @@ func newWatchCmd(cfg *config.Config) *cobra.Command {
 						return outputs[path]
 					},
 					OnChange: func() error {
-						return renderTargetRuns(runs)
+						return renderTargetRuns(runs, false)
 					},
 				})
 			}

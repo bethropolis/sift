@@ -55,7 +55,7 @@ TOML keys are **snake_case** and do not always match the flag spelling:
 | `smart_max_tokens` | `--smart-max-tokens` | Per-file token ceiling |
 | `copy_on_generate` | `--clipboard` | Name differs from the flag |
 | `tokenize_model` | `--tokenize-model` | tiktoken names or aliases (`cl100k`, `o200k`, `gpt-4o`, `gpt-5`, `claude`, `gemini`) |
-| `fallback_mode` | `--fallback-mode` | Fallback compression mode when budget exceeded (e.g. `signatures`) |
+| `fallback_mode` | `--fallback-mode` | Fallback compression mode when budget exceeded (`signatures` or `outline`) |
 | `fallback_threshold` | `--fallback-threshold` | Budget threshold fraction before fallback activates (default: `1.0`) |
 | `include_graph` | `--include-graph` | Emit a compact directory-level dependency map in the header |
 | `collapse_tests` | `--collapse-tests` | Render test files as signatures while non-test files stay full |
@@ -91,6 +91,17 @@ tiktoken names stay canonical. `sift check` rejects unknown values early.
 
 `force_secrets = true` includes detected credentials verbatim instead of
 redacting them. Only use this on trusted input.
+
+Project-specific scanner overrides live in `[secrets]`:
+
+```toml
+[secrets]
+allowlist_paths = ["testdata/**", "**/fixtures/*.json"]
+extra_patterns = ["CORP_[A-Z0-9]{6}"]
+```
+
+Allowlisted files are emitted untouched; `extra_patterns` add regular
+expressions to the generated rules. `sift check` rejects invalid patterns.
 
 ### Lists
 
@@ -283,6 +294,13 @@ fallback_threshold = 0.8   # pack full until ~80% of budget, then signatures
 
 This guarantees maximum file coverage within the token limit while preserving critical code in full fidelity.
 
+`fallback_mode = "outline"` uses comment-free signatures instead, giving a
+denser tier for tight budgets; XML output labels those files `mode="outline"`
+and summaries report them separately.
+
+Uncompressible files (for example Markdown or TOML) are kept in full when they
+still fit the budget, even if they are the outlier that triggers fallback.
+
 ## Human-Readable Token Units
 
 Budget values in CLI flags and configuration files accept human-friendly suffixes (`k`/`K` for thousands, `m`/`M` for millions) as well as visual separators:
@@ -420,10 +438,11 @@ text = "Review for correctness and security."
 file = "prompts/docs.md"
 ```
 
-These named entries are only reachable from the Go API today
-(`config.WithPromptRef`); there is no CLI flag for them yet. Use inline
-`prompt` or `prompt_file` on a profile or target until that lands. A
-`[prompts.*]` entry with both `text` and `file` set is an error.
+Select a named entry with `prompt_ref = "review"` on `[sift]`, a profile, or a
+target, or with `--prompt-ref review`. Within one layer only one of `prompt`,
+`prompt_file`, and `prompt_ref` may be set; a later layer (profile, then target,
+then an explicit flag) replaces the earlier choice. An explicit `--prompt`
+always wins. A `[prompts.*]` entry with both `text` and `file` set is an error.
 
 ## Automation hints
 
@@ -438,9 +457,10 @@ hook_targets = ["full", "sig"]
 
 ## Dump history (`[history]`)
 
-History is opt-in and records successful `dump`, `pick`, `select`, `diff` and
-`delta` renders. The history log is user data; archived dumps are regenerable
-cache. `watch`, MCP and `sift serve` never write history.
+History is opt-in and records successful `dump`, `pick`, `select`, `diff`,
+`delta` and `clone` renders (including temporary `clone` checkouts). The
+history log is user data; archived dumps are regenerable cache. `watch`, MCP
+and `sift serve` never write history.
 
 ```toml
 [history]
@@ -455,7 +475,11 @@ keep = 20
 
 Use `--no-history` on a single run to skip recording even when history is
 enabled. Read or clear it with `sift history`, `sift history --json`,
-`sift history --limit N`, `sift history --path` and `sift history clear [-y]`.
+`sift history --limit N`, `sift history --path`, and `sift history clear [-y]`.
+`--here` limits the list to the current project. Archived documents can be
+replayed with `sift history show [id]`, re-copied with `sift history copy [id]`,
+and compared with `sift history diff [id1] [id2]` (`--stat` for the summary
+only). IDs accept unique prefixes; omitting them selects the newest entry.
 
 Paths follow XDG:
 

@@ -25,6 +25,10 @@ func newDiffCmd(cfg *config.Config) *cobra.Command {
 		Long: `Dump a context document for the files that differ between the working
 tree and a git ref (default: HEAD, i.e. uncommitted changes).
 
+A commit range such as main..feature or main...HEAD compares two revisions;
+the right side defaults to HEAD. File bodies still come from the working tree,
+and the delta baseline is only updated when the range ends at HEAD.
+
 Files changed relative to the ref are collected from git and the walk is
 restricted to them, so the output contains exactly the edited surface.
 
@@ -51,9 +55,23 @@ import-graph neighbors of the changed files as signatures.`,
 				ref = "HEAD"
 			}
 
-			changed := g.ChangedSinceRef(ref)
+			var changed []string
+			var rangePatch string
+			updateBaseline := true
+			if from, to, tripleDot, isRange := rank.ParseRange(ref); isRange {
+				changed = g.ChangedInRange(from, to, tripleDot)
+				rangePatch = g.RawRangePatch(from, to, tripleDot)
+				toHash, toOK := g.ResolveRef(to)
+				headHash, headOK := g.ResolveRef("HEAD")
+				if !toOK || !headOK || toHash != headHash {
+					updateBaseline = false
+					fmt.Fprintf(cmd.ErrOrStderr(), "sift diff: bodies are read from the working tree while the patch covers %s..%s\n", from, to)
+				}
+			} else {
+				changed = g.ChangedSinceRef(ref)
+			}
 			if len(changed) == 0 {
-				return fmt.Errorf("sift diff: no files changed since %s", ref)
+				return fmt.Errorf("sift diff: no files changed for %s", ref)
 			}
 
 			only := make(map[string]bool, len(changed))
@@ -79,7 +97,11 @@ import-graph neighbors of the changed files as signatures.`,
 					return collectErr
 				}
 				neighbors := app.DiffNeighborFiles(cfg, files, changed, contextDepth)
-				patch := strings.TrimSpace(g.RawWorktreePatch(ref))
+				patch := rangePatch
+				if patch == "" {
+					patch = g.RawWorktreePatch(ref)
+				}
+				patch = strings.TrimSpace(patch)
 				if historyEnabled(cfg) {
 					metrics, rendered, err = application.RenderPatchWithMetricsCaptured(neighbors, patch, skipped, time.Since(start), collectErr)
 				} else {
@@ -104,8 +126,10 @@ import-graph neighbors of the changed files as signatures.`,
 
 			// Record the diffed ref as the dump baseline so a later delta resumes
 			// from exactly what this diff covered. Non-fatal on failure.
-			if err := recordRenderMetrics(absRootDir, metrics, ref); err != nil {
-				application.LogError("Failed to record dump state: %v", err)
+			if updateBaseline {
+				if err := recordRenderMetrics(absRootDir, metrics, ref); err != nil {
+					application.LogError("Failed to record dump state: %v", err)
+				}
 			}
 			return nil
 		},

@@ -313,6 +313,14 @@ func flagArgPlaceholder(f *pflag.Flag) string {
 		return "<tokens>"
 	case "mode":
 		return "<mode>"
+	case "prompt-ref":
+		return "<name>"
+	case "focus":
+		return "<spec>"
+	case "plan-format":
+		return "<format>"
+	case "max-chunk-tokens":
+		return "<tokens>"
 	case "prompt":
 		return "<text>"
 	case "ext":
@@ -508,6 +516,7 @@ var engineFlags = map[string]bool{
 	"fallback-threshold":  true,
 	"max-depth":           true,
 	"prompt":              true,
+	"prompt-ref":          true,
 	"secrets":             true,
 	"force-secrets":       true,
 	"clipboard":           true,
@@ -559,7 +568,7 @@ func renderCategorizedOptions(w io.Writer, cmd *cobra.Command, allItems []flagIt
 
 func getFlagCategory(name string) string {
 	switch name {
-	case "output", "style", "format", "budget", "mode", "prompt", "clipboard",
+	case "output", "style", "format", "budget", "mode", "prompt", "prompt-ref", "clipboard",
 		"copy-on-generate", "secrets", "force-secrets", "json", "markdown",
 		"fallback-mode", "fallback-threshold", "include-graph", "no-history":
 		return "output"
@@ -647,6 +656,9 @@ func getCommandExamples(cmd *cobra.Command) []exampleItem {
 			{"sift dump --clipboard", "Copy output directly to clipboard"},
 			{"sift dump -o -", "Write document directly to stdout"},
 			{"sift dump --smart", "Skip minified, lockfile, and oversized files"},
+			{"sift dump --plan", "Preview which files fit the budget without writing output"},
+			{"sift dump --split --max-chunk-tokens 50k", "Write numbered document parts"},
+			{"sift dump main.go#Main", "Render one symbol in full with siblings as signatures"},
 		}
 	case "pick":
 		return []exampleItem{
@@ -666,6 +678,7 @@ func getCommandExamples(cmd *cobra.Command) []exampleItem {
 			{"sift select --selection-format json", "Output selection decisions as JSON"},
 			{"sift select --follow main.go", "Restrict candidates to seed file dependencies"},
 			{"sift select --ext go,ts --clipboard", "Select Go/TS files and copy directly to clipboard"},
+			{"sift select --focus main.go#Main", "Focus a selected file on one declaration"},
 		}
 	case "diff":
 		return []exampleItem{
@@ -710,6 +723,7 @@ func getCommandExamples(cmd *cobra.Command) []exampleItem {
 			{"sift copy", "Copy last generated context document to clipboard"},
 			{"sift copy codebase.xml", "Copy specific file to clipboard"},
 			{"sift copy custom/context.txt", "Copy context from custom path"},
+			{"sift copy --target docs", "Copy the output configured for the docs target"},
 		}
 	case "serve":
 		return []exampleItem{
@@ -756,6 +770,10 @@ func getCommandExamples(cmd *cobra.Command) []exampleItem {
 			{"sift history", "Show the 20 most recent recorded dumps"},
 			{"sift history --json", "Emit recent dumps as JSON"},
 			{"sift history --path", "Print the history file path"},
+			{"sift history --here", "List dumps recorded for this project"},
+			{"sift history show", "Print the latest archived dump"},
+			{"sift history copy <id>", "Re-copy an archived dump"},
+			{"sift history diff", "Compare the two most recent dumps"},
 			{"sift history clear", "Remove the history log and its archives"},
 		}
 	case "init":
@@ -775,6 +793,9 @@ func getCommandExamples(cmd *cobra.Command) []exampleItem {
 		return []exampleItem{
 			{"sift config check", "Validate .sift.toml in current directory"},
 			{"sift config check ./subproject", "Validate .sift.toml in ./subproject"},
+			{"sift config show", "Show the merged, resolved configuration"},
+			{"sift config show --profile review --json", "Show a profile's resolved config as JSON"},
+			{"sift config show --target docs --dir ./docs", "Show a target's resolved config"},
 		}
 	case "desktop":
 		return []exampleItem{

@@ -29,13 +29,13 @@ sift
 | Command | Description |
 | --- | --- |
 | `sift` | Launch the interactive picker |
-| `sift dump [path...]` | Render every eligible file in one or more trees |
+| `sift dump [path...]` | Render every eligible file in one or more trees; `--plan` previews, `--split` chunks output |
 | `sift pick [path]` | Select files interactively, then render |
 | `sift select [path]` | Auto-select the most useful files and render them |
 | `sift clone <repository>` | Temporarily shallow-clone a repository and dump it in the current directory |
-| `sift copy [file]` | Copy `codebase.md` (or another document) to the clipboard |
-| `sift diff [ref]` | Render only files changed relative to a Git ref (default `HEAD`) |
-| `sift history` | Show recent recorded dumps (`--json`, `--limit`, `--path`, `clear`) |
+| `sift copy [file]` | Copy the configured output (or another document) to the clipboard; supports `--target` |
+| `sift diff [ref]` | Render only files changed relative to a Git ref or range (default `HEAD`) |
+| `sift history` | Show recent recorded dumps (`--json`, `--limit`, `--path`, `--here`, `show`, `copy`, `diff`, `clear`) |
 | `sift stats [path]` | Show token totals by directory, language, role, and file |
 | `sift init [path]` | Generate a validated starting `.sift.toml` |
 | `sift delta [path]` | Render only changes since the last recorded dump |
@@ -44,7 +44,7 @@ sift
 | `sift serve` | Serve the browser file picker (embedded web UI) |
 | `sift mcp [path]` | Start an MCP stdio server for coding agents |
 | `sift check [path]` | Validate a `.sift.toml` and show resolved settings |
-| `sift config` | Show the merged configuration |
+| `sift config` | Show the merged configuration (`config show`, `config check`) |
 | `sift skill <cmd>` | Install or manage bundled agent skills |
 | `sift desktop` | Launch the desktop app wrapper |
 
@@ -64,6 +64,11 @@ sift copy                       # copy the existing codebase.md for pasting
 sift clone https://github.com/org/project --branch main --depth 1
 sift clone https://github.com/org/project --here  # keep the checkout here (empty directory required)
 ```
+
+A temporary clone is configured only by the **cloned repository's** `.sift.toml`;
+the caller's current-directory config is ignored. With `--here`, the checkout
+is the current directory, so its `.sift.toml` is used. Successful clone dumps
+are archived in history (`sift history`), including temporary checkouts.
 
 `clone` accepts `--branch NAME` (or `-b NAME`) and `--depth N`; it uses the
 installed Git client and the platform's temporary-directory support.
@@ -152,6 +157,8 @@ sift dump . --show-skipped
 ```sh
 sift diff                # files changed in the uncommitted working tree
 sift diff main           # files changed since the main branch
+sift diff main..feature  # files changed between two commits
+sift diff main...HEAD    # files changed since the merge base
 sift diff --with-context # patch first, then 1-hop neighbors as signatures
 sift dump --all-targets  # render every [[targets]] entry
 sift dump svc/api svc/worker  # namespace multiple roots in one document
@@ -178,6 +185,14 @@ sift follow internal/app/app.go#Config
 sift follow internal/app/rank.go:120-180
 ```
 
+`dump` accepts the same focus specs as a positional argument, and `select`
+accepts one via `--focus`:
+
+```sh
+sift dump internal/app/app.go#Config
+sift select --focus internal/app/rank.go:120-180
+```
+
 ## More examples
 
 ```sh
@@ -195,6 +210,17 @@ sift dump . --budget 40000 --prompt "Review for race conditions."
 
 # Re-render the context document continuously as you edit
 sift watch . --style json
+
+# Preview what fits the budget without writing a document
+sift dump . --plan --plan-format json
+
+# Split a large dump into numbered parts
+sift dump . --split --max-chunk-tokens 50000
+
+# Inspect the resolved config and replay an archived dump
+sift config show --profile review
+sift history show
+sift history diff --stat
 ```
 
 ## Where to go next

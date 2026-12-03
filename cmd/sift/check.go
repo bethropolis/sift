@@ -1,9 +1,12 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
@@ -56,7 +59,183 @@ func newConfigCmd(cfg *config.Config) *cobra.Command {
 	check.Flags().StringVar(&cfg.ConfigFile, "config", "", "Path to custom configuration file")
 	check.Flags().BoolVarP(&cfg.Quiet, "quiet", "q", false, "Do not print output; exit code indicates validity")
 	cmd.AddCommand(check)
+	cmd.AddCommand(newConfigShowCmd(cfg))
 	return cmd
+}
+
+type configShowOptions struct {
+	profile    string
+	target     string
+	dir        string
+	configFile string
+	asJSON     bool
+}
+
+// newConfigShowCmd prints the effective configuration after all layers have
+// been applied, with optional profile and target selection.
+func newConfigShowCmd(cfg *config.Config) *cobra.Command {
+	opts := &configShowOptions{}
+	cmd := &cobra.Command{
+		Use:   "show",
+		Short: "Show the merged, resolved configuration",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return runConfigShow(cfg, cmd, opts)
+		},
+	}
+	cmd.Flags().StringVar(&opts.profile, "profile", "", "Profile to apply")
+	cmd.Flags().StringVar(&opts.target, "target", "", "Target to apply")
+	cmd.Flags().StringVar(&opts.dir, "dir", "", "Project directory to inspect")
+	cmd.Flags().StringVar(&opts.configFile, "config", "", "Path to a specific config file")
+	cmd.Flags().BoolVar(&opts.asJSON, "json", false, "Print the resolved configuration as JSON")
+	return cmd
+}
+
+type configShowReport struct {
+	RootDir           string   `json:"root_dir"`
+	ConfigFile        string   `json:"config_file,omitempty"`
+	Profile           string   `json:"profile,omitempty"`
+	Target            string   `json:"target,omitempty"`
+	Style             string   `json:"style"`
+	Output            string   `json:"output"`
+	Budget            int      `json:"budget"`
+	Mode              string   `json:"compress_mode"`
+	FallbackMode      string   `json:"fallback_mode,omitempty"`
+	FallbackThreshold float64  `json:"fallback_threshold,omitempty"`
+	TokenizeModel     string   `json:"tokenize_model,omitempty"`
+	Roots             []string `json:"roots,omitempty"`
+	Extensions        string   `json:"extensions,omitempty"`
+	Ignore            string   `json:"ignore,omitempty"`
+	SmartFilter       bool     `json:"smart_filter"`
+	IncludeGraph      bool     `json:"include_graph"`
+	CollapseTests     bool     `json:"collapse_tests"`
+	SecretScan        bool     `json:"secret_scan"`
+	Prompt            string   `json:"prompt,omitempty"`
+	PromptRef         string   `json:"prompt_ref,omitempty"`
+	Profiles          []string `json:"profiles,omitempty"`
+	Targets           []string `json:"targets,omitempty"`
+}
+
+func runConfigShow(cfg *config.Config, cmd *cobra.Command, opts *configShowOptions) error {
+	resolved := *cfg
+	if opts.dir != "" {
+		resolved.RootDir = opts.dir
+	}
+	if opts.configFile != "" {
+		resolved.ConfigFile = opts.configFile
+	}
+	if opts.profile != "" {
+		resolved.Profile = opts.profile
+	}
+	if opts.target != "" {
+		resolved.Target = opts.target
+	}
+	var resolveOpts []config.ResolveOption
+	if resolved.Target != "" {
+		resolveOpts = append(resolveOpts, config.WithTarget(resolved.Target))
+	}
+	if err := config.ResolveConfig(&resolved, nil, resolveOpts...); err != nil {
+		return err
+	}
+	merged, err := config.LoadConfigFileFor(&resolved)
+	if err != nil {
+		return err
+	}
+
+	report := configShowReport{
+		RootDir:           resolved.RootDir,
+		ConfigFile:        resolved.ConfigFile,
+		Profile:           resolved.Profile,
+		Target:            resolved.Target,
+		Style:             resolved.EffectiveStyle(),
+		Output:            resolved.OutputFile,
+		Budget:            resolved.Budget,
+		Mode:              resolved.Mode,
+		FallbackMode:      resolved.FallbackMode,
+		FallbackThreshold: resolved.FallbackThreshold,
+		TokenizeModel:     resolved.TokenizeModel,
+		Roots:             resolved.Roots,
+		Extensions:        resolved.Extensions,
+		Ignore:            resolved.CustomIgnore,
+		SmartFilter:       resolved.SmartFilter,
+		IncludeGraph:      resolved.IncludeGraph,
+		CollapseTests:     resolved.CollapseTests,
+		SecretScan:        resolved.SecretScan,
+		Prompt:            resolved.Prompt,
+		PromptRef:         resolved.PromptRef,
+	}
+	for name := range merged.Profiles {
+		report.Profiles = append(report.Profiles, name)
+	}
+	for _, target := range merged.Targets {
+		report.Targets = append(report.Targets, target.Name)
+	}
+	sort.Strings(report.Profiles)
+
+	w := cmd.OutOrStdout()
+	if opts.asJSON {
+		enc := json.NewEncoder(w)
+		enc.SetEscapeHTML(false)
+		enc.SetIndent("", "  ")
+		return enc.Encode(report)
+	}
+
+	rows := [][2]string{
+		{"Root", report.RootDir},
+		{"Config", firstNonEmpty(report.ConfigFile, "(merged global + local)")},
+		{"Profile", firstNonEmpty(report.Profile, "(none)")},
+		{"Target", firstNonEmpty(report.Target, "(none)")},
+		{"Style", report.Style},
+		{"Output", firstNonEmpty(report.Output, config.DefaultOutputFile(report.Style))},
+		{"Budget", formatTokens(int64(report.Budget))},
+		{"Mode", firstNonEmpty(report.Mode, "full")},
+		{"Fallback", configShowFallback(report)},
+		{"Tokenizer", firstNonEmpty(report.TokenizeModel, "(default)")},
+		{"Roots", strings.Join(report.Roots, ", ")},
+		{"Extensions", firstNonEmpty(report.Extensions, "(all)")},
+		{"Ignore", firstNonEmpty(report.Ignore, "(none)")},
+		{"Smart filter", strconv.FormatBool(report.SmartFilter)},
+		{"Graph header", strconv.FormatBool(report.IncludeGraph)},
+		{"Collapse tests", strconv.FormatBool(report.CollapseTests)},
+		{"Secret scan", strconv.FormatBool(report.SecretScan)},
+		{"Prompt", configShowPrompt(report.Prompt)},
+		{"Prompt ref", firstNonEmpty(report.PromptRef, "(none)")},
+		{"Profiles", strings.Join(report.Profiles, ", ")},
+		{"Targets", strings.Join(report.Targets, ", ")},
+	}
+	for _, row := range rows {
+		if row[1] == "" {
+			continue
+		}
+		fmt.Fprintf(w, "%-16s %s\n", row[0]+":", row[1])
+	}
+	return nil
+}
+
+func configShowFallback(report configShowReport) string {
+	if report.FallbackMode == "" {
+		return "(none)"
+	}
+	return fmt.Sprintf("%s (threshold: %.0f%%)", report.FallbackMode, report.FallbackThreshold*100)
+}
+
+func configShowPrompt(prompt string) string {
+	if prompt == "" {
+		return "(none)"
+	}
+	if len(prompt) > 80 {
+		return fmt.Sprintf("%d chars: %s…", len(prompt), prompt[:80])
+	}
+	return prompt
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if value != "" {
+			return value
+		}
+	}
+	return ""
 }
 
 func runCheck(cfg *config.Config, cmd *cobra.Command, args []string) error {
