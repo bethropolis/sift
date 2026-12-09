@@ -14,7 +14,7 @@ generated from the same tags and commits with git-cliff.
 
 ### Build and CI
 
-- **release:** Validate tags and generate categorized notes with git-cliff (`55fd3ff`)
+- **release:** Validate tags and generate categorized notes with git-cliff (`9472269`)
 
 ## 1.10.0 - 2026-12-03
 
