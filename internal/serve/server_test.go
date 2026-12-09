@@ -21,9 +21,25 @@ import (
 	"github.com/bethropolis/sift/internal/state"
 )
 
+// isolateServeEnv redirects config/data/cache homes and the OS temp dir
+// into throwaway directories for the duration of a test.
+func isolateServeEnv(t *testing.T) {
+	t.Helper()
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	tmpRoot := t.TempDir()
+	for _, env := range []string{"TMPDIR", "TMP", "TEMP"} {
+		t.Setenv(env, tmpRoot)
+	}
+}
+
 // testServer builds an unbound local server rooted at a temp project.
+// History (on by default) and web dumps are redirected into temp dirs so
+// tests never write the developer's real history or temp dumps.
 func testServer(t *testing.T) (*Server, string) {
 	t.Helper()
+	isolateServeEnv(t)
 	root := t.TempDir()
 	for name, content := range map[string]string{
 		"main.go":   "package main\n\nfunc main() {}\n",

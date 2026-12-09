@@ -67,8 +67,11 @@ sift clone https://github.com/org/project --here  # keep the checkout here (empt
 
 A temporary clone is configured only by the **cloned repository's** `.sift.toml`;
 the caller's current-directory config is ignored. With `--here`, the checkout
-is the current directory, so its `.sift.toml` is used. Successful clone dumps
-are archived in history (`sift history`), including temporary checkouts.
+is the current directory, so its `.sift.toml` is used. Temporary checkouts are
+kept under the OS temp dir (`sift/clone/…/`) until the OS cleans them up, and
+successful clone dumps are archived in history (`sift history`) either way.
+`sift serve` writes its packs and diffs the same way, under
+`sift/web/<project>-…/codebase.<ext>`, recorded in history unless opted out.
 
 `clone` accepts `--branch NAME` (or `-b NAME`) and `--depth N`; it uses the
 installed Git client and the platform's temporary-directory support.

@@ -100,17 +100,15 @@ func (c *cloneState) owns(root string) bool {
 	return ok
 }
 
-// remove deletes one finished clone.
+// remove unregisters one finished clone and returns it for the caller to
+// jail-withdraw and delete (in that order). The caller owns e.tmp.Remove().
 func (c *cloneState) remove(root string) (*cloneEntry, bool) {
 	c.mu.Lock()
+	defer c.mu.Unlock()
 	e, ok := c.entries[root]
 	if ok {
 		delete(c.entries, root)
 		delete(c.temps, e.tmp.Dir)
-	}
-	c.mu.Unlock()
-	if ok {
-		_ = e.tmp.Remove()
 	}
 	return e, ok
 }
@@ -327,7 +325,10 @@ func (s *Server) handleCloneDelete(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusNotFound, "no such clone")
 		return
 	}
+	// Withdraw the jail root before deleting the tree so the path is closed
+	// throughout removal.
 	s.jail.RemoveRoot(e.root)
+	_ = e.tmp.Remove()
 	s.log.Info("clone removed", "name", e.name)
 	w.WriteHeader(http.StatusNoContent)
 }

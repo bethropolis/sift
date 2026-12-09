@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -31,8 +30,9 @@ func newHistoryCmd(cfg *config.Config) *cobra.Command {
 		Short: "Show, locate or clear recorded dump history",
 		Long: `Show recent renders recorded by the opt-in local history.
 
-History is disabled by default. Enable it with [history] enabled = true in
-.sift.toml or config.toml, and use --no-history to skip a single run.`,
+History is enabled by default: successful renders are archived under the
+user cache directory. Opt out with [history] enabled = false in .sift.toml
+or config.toml, and use --no-history to skip a single run.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			store, err := historyStore(cfg)
@@ -111,56 +111,11 @@ func newHistoryClearCmd(cfg *config.Config) *cobra.Command {
 }
 
 func historyStore(cfg *config.Config) (*history.Store, error) {
-	locations, err := historyLocations()
+	locations, err := history.ResolveLocations()
 	if err != nil {
 		return nil, err
 	}
-	return &history.Store{
-		DataDir:  locations.dataDir,
-		DumpsDir: locations.dumpsDir,
-		Keep:     cfg.HistoryKeep,
-		Now:      time.Now,
-	}, nil
-}
-
-type historyPaths struct {
-	dataDir  string
-	dumpsDir string
-}
-
-// historyLocations resolves the XDG data and cache paths. The history package
-// never reads environment variables; this is the command-layer boundary.
-func historyLocations() (historyPaths, error) {
-	var paths historyPaths
-	home, homeErr := os.UserHomeDir()
-
-	dataHome := os.Getenv("XDG_DATA_HOME")
-	if dataHome == "" {
-		if homeErr != nil {
-			return paths, fmt.Errorf("resolve data home: %w", homeErr)
-		}
-		dataHome = filepath.Join(home, ".local", "share")
-	}
-	cacheHome := os.Getenv("XDG_CACHE_HOME")
-	if cacheHome == "" {
-		cache, err := os.UserCacheDir()
-		if err != nil {
-			return paths, fmt.Errorf("resolve cache home: %w", err)
-		}
-		cacheHome = cache
-	}
-
-	absData, err := filepath.Abs(filepath.Join(dataHome, "sift"))
-	if err != nil {
-		return paths, err
-	}
-	absCache, err := filepath.Abs(filepath.Join(cacheHome, "sift", "dumps"))
-	if err != nil {
-		return paths, err
-	}
-	paths.dataDir = absData
-	paths.dumpsDir = absCache
-	return paths, nil
+	return locations.Store(cfg.HistoryKeep), nil
 }
 
 func historyEnabled(cfg *config.Config) bool {

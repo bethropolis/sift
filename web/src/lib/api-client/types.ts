@@ -204,6 +204,10 @@ export interface PackResult {
    * first byte of the file's block, `end` one past its last byte.
    */
   sections: PackSection[];
+  /** Server temp dump path (<TEMP>/sift/web/...), when the server persisted one. */
+  output?: string;
+  /** Local history entry ID, when the render was recorded. */
+  historyId?: string;
 }
 
 export interface PackSection {

@@ -224,16 +224,21 @@ func TestHistoryArchiveErrorDoesNotFailDump(t *testing.T) {
 	}
 }
 
-func TestHistoryDisabledByDefault(t *testing.T) {
+func TestHistoryEnabledByDefault(t *testing.T) {
 	root, dataHome, _ := writeHistoryRepo(t, "")
 	if _, err := runSift(t, "dump", "--quiet", root); err != nil {
 		t.Fatal(err)
 	}
-	if entries := readHistoryEntries(t, dataHome); len(entries) != 0 {
-		t.Fatalf("history recorded with default config: %+v", entries)
+	if entries := readHistoryEntries(t, dataHome); len(entries) != 1 {
+		t.Fatalf("history not recorded with default config: %+v", entries)
 	}
-	if _, err := os.Stat(filepath.Join(dataHome, "sift", history.HistoryFile)); !os.IsNotExist(err) {
-		t.Fatalf("history log created with default config: %v", err)
+	// --no-history still opts out of a single run.
+	root2, dataHome2, _ := writeHistoryRepo(t, "")
+	if _, err := runSift(t, "dump", "--quiet", "--no-history", root2); err != nil {
+		t.Fatal(err)
+	}
+	if entries := readHistoryEntries(t, dataHome2); len(entries) != 0 {
+		t.Fatalf("history recorded despite --no-history: %+v", entries)
 	}
 }
 

@@ -209,22 +209,31 @@ func RenderBufferWithMetrics(ctx context.Context, files []format.FileEntry, prom
 // like RenderBuffer and additionally returns one byte range per rendered
 // file for outline navigation. Offsets index the returned document.
 func RenderBufferSections(ctx context.Context, files []format.FileEntry, prompt string, cfg *config.Config) ([]byte, []format.Section, error) {
+	doc, sections, _, err := RenderBufferSectionsWithMetrics(ctx, files, prompt, cfg)
+	return doc, sections, err
+}
+
+// RenderBufferSectionsWithMetrics is RenderBufferSections plus the
+// post-redaction metrics, for callers (serve pack) that record history from
+// the rendered document.
+func RenderBufferSectionsWithMetrics(ctx context.Context, files []format.FileEntry, prompt string, cfg *config.Config) ([]byte, []format.Section, RenderMetrics, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, nil, err
+		return nil, nil, RenderMetrics{}, err
 	}
 	a, err := NewBuffered(bufferedConfig("", cfg))
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, RenderMetrics{}, err
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, nil, err
+		return nil, nil, RenderMetrics{}, err
 	}
 	var buf bytes.Buffer
 	sections := []format.Section{}
-	if _, err := a.renderDocumentTo(files, prompt, ctxErrWriter{ctx: ctx, w: &buf}, &sections); err != nil {
-		return nil, nil, err
+	metrics, err := a.renderDocumentTo(files, prompt, ctxErrWriter{ctx: ctx, w: &buf}, &sections)
+	if err != nil {
+		return nil, nil, RenderMetrics{}, err
 	}
-	return buf.Bytes(), sections, nil
+	return buf.Bytes(), sections, metrics, nil
 }
 
 // ReadPreview reads a single file inside root exactly as the picker would

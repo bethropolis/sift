@@ -47,6 +47,7 @@ func diffRepo(t *testing.T, dirty bool) string {
 
 func diffServer(t *testing.T, root string) *Server {
 	t.Helper()
+	isolateServeEnv(t)
 	engineCfg := config.New()
 	engineCfg.Quiet = true
 	engineCfg.SmartFilter = false

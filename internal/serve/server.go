@@ -26,6 +26,7 @@ import (
 	"github.com/bethropolis/sift/internal/app"
 	"github.com/bethropolis/sift/internal/config"
 	"github.com/bethropolis/sift/internal/highlight"
+	"github.com/bethropolis/sift/internal/history"
 	"github.com/bethropolis/sift/internal/scan"
 	"github.com/bethropolis/sift/internal/serve/auth"
 	"github.com/bethropolis/sift/internal/serve/jail"
@@ -59,6 +60,13 @@ type Server struct {
 	// startup decision (git present, loopback or --allow-clone).
 	clones  *cloneState
 	cloneOK bool
+
+	// historyLoc/historyErr are the resolved dump-history directories
+	// (recordServeHistory); webDumps tracks temp dump dirs written by
+	// persistPack for the per-process cap.
+	historyLoc history.Locations
+	historyErr error
+	webDumps   *webDumpState
 
 	mux       *http.ServeMux
 	routeList []route
@@ -153,6 +161,13 @@ func New(cfg *Config, engineCfg *config.Config, log *slog.Logger) (*Server, erro
 		pairTokens:   newPairTokens(),
 		done:         make(chan struct{}),
 		clones:       newCloneState(),
+		webDumps:     newWebDumpState(),
+	}
+	// History resolves once at startup; a failure disables recording (packs
+	// still render and write their temp dump).
+	s.historyLoc, s.historyErr = history.ResolveLocations()
+	if s.historyErr != nil {
+		s.log.Warn("history locations unavailable", "err", s.historyErr)
 	}
 	s.appCtl = newAppController(func(reason string) {
 		s.log.Info(reason)

@@ -315,12 +315,17 @@ The server never reads or writes the shared delta baseline
   (startup `[path]`/cwd or the client's `roots/list`).
 - `pack_diff` requires an explicit `from` ref (or defaults to uncommitted
   changes) — it never falls back to a recorded baseline.
-- `pack_context` never records a dump.
+
+Render history is separate from the delta baseline: pack tools persist each
+rendered document under `<temp-dir>/sift/web/` and record it in local dump
+history when enabled (the default; `[history] enabled = false` or
+`--no-history` opts out, unredacted configs are never persisted). Returned
+text is unchanged. No tool ever writes into the scanned tree.
 
 An agent hammering these tools in a tight loop can't perturb what a
 human's next interactive `sift pick` session considers "the last dump."
-The MCP surface and the interactive CLI are isolated from each other by
-design.
+The MCP surface and the interactive CLI share history by design, but never
+the delta baseline.
 
 ## Troubleshooting
 

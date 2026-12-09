@@ -195,14 +195,22 @@ func (s *Server) handleDiff(w http.ResponseWriter, r *http.Request) {
 	if includePatch {
 		fileCount += len(changed)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	output, historyID := s.persistPack(cfg, root, "serve-diff", doc, metrics.Tokens+metrics.PatchTokens, fileCount, redact)
+	resp := map[string]any{
 		"document":   string(doc),
 		"tokens":     metrics.Tokens + metrics.PatchTokens,
 		"fileCount":  fileCount,
 		"redactions": metrics.Secrets,
 		"skipped":    skipped,
 		"sections":   outSections,
-	})
+	}
+	if output != "" {
+		resp["output"] = output
+	}
+	if historyID != "" {
+		resp["historyId"] = historyID
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 // filterPairChanged removes sensitive paths from the changed set so pair

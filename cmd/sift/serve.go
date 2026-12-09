@@ -69,6 +69,9 @@ trusted LAN but is pair-only.`,
 	// Shared engine flags (style, budget, ignore, secrets, scoring...) so
 	// profiles, .sift.toml, and completion keep working for serve.
 	config.RegisterFlags(cfg, cmd.Flags())
+	// History is on by default; --no-history disables recording server-wide
+	// (per-request project config can still opt out with enabled = false).
+	config.RegisterHistoryFlags(cfg, cmd.Flags())
 	registerServeFlags(cmd.Flags(), serveCfg)
 	return cmd
 }

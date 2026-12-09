@@ -32,8 +32,9 @@ func newCloneCmd(cfg *config.Config) *cobra.Command {
 		Use:   "clone <repository>",
 		Short: "Shallow-clone a repository and dump its context",
 		Long: `Clone a repository with limited history, then write codebase.md in the
-current directory. By default the checkout is temporary and removed after the
-dump. Use --here to keep the checkout in the current directory.
+current directory. By default the checkout is kept in a temporary directory
+under the OS temp dir (sift/clone/) until the OS cleans it up. Use --here to
+clone into the current directory instead.
 
 Only remote repositories are supported (https, ssh, git, or user@host:path).
 Local paths and file:// URLs are refused. Authentication is whatever your git
@@ -67,12 +68,14 @@ already does: credential helpers, ssh keys, and the ssh agent.`,
 				}
 				repoDir = cwd
 			} else {
-				tmp, err := newCloneTemp("repo")
+				tmp, err := newCloneTemp(gitclone.RepoName(args[0]))
 				if err != nil {
 					return err
 				}
+				// Kept on purpose: the checkout lives under the OS temp dir
+				// until the OS reclaims it. The history archive is the
+				// durable record either way.
 				repoDir = tmp.Repo
-				defer func() { _ = tmp.Remove() }()
 			}
 
 			// Interactive: git may prompt on this terminal (credentials, host keys).
@@ -121,10 +124,14 @@ already does: credential helpers, ssh keys, and the ssh agent.`,
 				return err
 			}
 			// Archive every clone render, including temporary checkouts: the
-			// document is cached history even though the checkout is deleted.
+			// document is cached history even after the OS reclaims the
+			// temporary checkout.
 			recordHistoryAt(cfg, repoDir, historyOutputPath(application), "clone", rendered, metrics)
-			// A temporary clone is deleted when this command returns, so only a
-			// persistent --here checkout updates the delta baseline in state.json.
+			if !cloneHere {
+				fmt.Fprintf(cmd.ErrOrStderr(), "Clone kept at %s (temporary directory)\n", repoDir)
+			}
+			// Only a persistent --here checkout updates the delta baseline in
+			// state.json; a temporary checkout may vanish at any time.
 			if cloneHere {
 				if err := recordRenderMetrics(repoDir, metrics, "HEAD"); err != nil {
 					application.LogError("Failed to record dump state: %v", err)

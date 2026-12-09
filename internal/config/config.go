@@ -124,7 +124,8 @@ type Config struct {
 	// Automation holds optional hook settings from [automation].
 	Automation Automation
 
-	// History holds opt-in local dump history settings. Disabled by default.
+	// History holds local dump history settings. Enabled by default; opt out
+	// with [history] enabled = false or --no-history.
 	HistoryEnabled bool
 	HistoryKeep    int
 	// NoHistory is the per-run opt-out, set by --no-history.
@@ -156,8 +157,9 @@ func New() *Config {
 		MaxDepth:          2,
 		FallbackThreshold: 1.0,
 		NoCache:           os.Getenv("SIFT_NO_CACHE") == "1",
-		// Opt-in history defaults to disabled with a 20-entry retention.
-		HistoryKeep: 20,
+		// History defaults to enabled with a 20-entry retention.
+		HistoryEnabled: true,
+		HistoryKeep:    20,
 	}
 }
 

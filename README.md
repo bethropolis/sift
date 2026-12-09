@@ -83,9 +83,10 @@ sift delta --since main
 
 ## Dump history
 
-History is opt-in. Add `enabled = true` under `[history]` in `.sift.toml` or
-`~/.config/sift/config.toml`, then use `sift history` (or `--json`, `--limit N`)
-to see recent successful renders. `sift history --path` prints the log path;
+History is on by default: successful renders are archived locally. Opt out
+with `[history] enabled = false` in `.sift.toml` or
+`~/.config/sift/config.toml`. Use `sift history` (or `--json`, `--limit N`)
+to see recent renders. `sift history --path` prints the log path;
 `sift history clear -y` removes the log and its archived dumps, and
 `--no-history` skips a single run. JSON entries include the cached `file` and
 the original dump `output` path. See
@@ -170,7 +171,7 @@ sift pick [path]    # interactively choose files, then render
 sift select [path]  # automatically select useful files
 sift diff [ref]     # files changed relative to a git ref
 sift delta [path]   # only changes since the last recorded dump
-sift history        # recent dumps (opt-in; see docs/configuration.md)
+sift history        # recent dumps (on by default; see docs/configuration.md)
 sift follow <file>  # render a file plus its import-graph neighbors
 sift watch [path]   # re-render on file changes
 sift serve          # browser picker at http://127.0.0.1:7777

@@ -457,10 +457,13 @@ hook_targets = ["full", "sig"]
 
 ## Dump history (`[history]`)
 
-History is opt-in and records successful `dump`, `pick`, `select`, `diff`,
-`delta` and `clone` renders (including temporary `clone` checkouts). The
-history log is user data; archived dumps are regenerable cache. `watch`, MCP
-and `sift serve` never write history.
+History is enabled by default and records successful `dump`, `pick`, `select`,
+`diff`, `delta` and `clone` renders (including temporary `clone` checkouts),
+plus `sift serve` packs and diffs. The history log is user data; archived
+dumps are regenerable cache. `watch` never writes history; MCP pack tools
+record like serve packs (temp dump under `sift/web/`, returned text unchanged).
+Paired
+(read-only) serve sessions and unredacted serve renders are never recorded.
 
 ```toml
 [history]
@@ -470,22 +473,29 @@ keep = 20
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `enabled` | `false` | Record successful renders. |
+| `enabled` | `true` | Record successful renders. Set `false` to opt out. |
 | `keep` | `20` | Entries retained after each record; older archives are pruned. |
 
-Use `--no-history` on a single run to skip recording even when history is
-enabled. Read or clear it with `sift history`, `sift history --json`,
+Use `--no-history` on a single run to skip recording. Read or clear it with
+`sift history`, `sift history --json`,
 `sift history --limit N`, `sift history --path`, and `sift history clear [-y]`.
 `--here` limits the list to the current project. Archived documents can be
 replayed with `sift history show [id]`, re-copied with `sift history copy [id]`,
 and compared with `sift history diff [id1] [id2]` (`--stat` for the summary
 only). IDs accept unique prefixes; omitting them selects the newest entry.
 
-Paths follow XDG:
+Paths follow XDG on Linux (`os.UserConfigDir()` / `os.UserCacheDir()` on
+macOS and Windows):
 
 - `${XDG_DATA_HOME:-~/.local/share}/sift/history.jsonl` (mode `0600`)
 - `${XDG_CACHE_HOME:-~/.cache}/sift/dumps/<name>-<YYYYMMDD-HHMMSS>.<ext>`
   (mode `0600`)
+
+`sift serve` pack/diff renders are also written as files under
+`<temp-dir>/sift/web/<project>-…/codebase.<ext>` (OS temp dir: `$TMPDIR` on
+Unix, `%TEMP%` on Windows); temporary clones live under
+`<temp-dir>/sift/clone/…/`. The OS temp cleaner reclaims them; the history
+archive above is the durable copy.
 
 `history --json` records both locations for each render: `file` is the cached
 archive, and `output` is the absolute path of the original dump file. `output`

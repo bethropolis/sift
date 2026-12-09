@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/bethropolis/sift/internal/app"
 	"github.com/bethropolis/sift/internal/config"
@@ -21,9 +22,10 @@ import (
 
 // Statelessness rule: sift delta's baseline (~/.config/sift/state.json) is
 // the one piece of cross-invocation state sift has. These handlers must
-// never read or write it — pack_diff takes explicit refs only, pack_context
-// never records — so an agent hammering the tools cannot perturb what a
-// human's next pick session considers "the last dump."
+// never read or write it — pack_diff takes explicit refs only — so an agent
+// hammering the tools cannot perturb what a human's next pick session
+// considers "the last dump." Local render history (persist.go) is separate:
+// it records renders in the user cache and never feeds the baseline.
 
 func toolDefinitions() []Tool {
 	str := func(desc string) Property { return Property{Type: "string", Description: desc} }
@@ -120,6 +122,11 @@ type session struct {
 	rootsRequested bool
 	nextRootsID    int
 	pendingRootsID string
+
+	// dumpDirs tracks temp dump dirs written by persistMCPDump for the
+	// per-process cap.
+	dumpMu   sync.Mutex
+	dumpDirs []string
 }
 
 func newSession(cfg *config.Config) *session {
@@ -184,7 +191,7 @@ func handlePackContextSession(ctx context.Context, args map[string]any, s *sessi
 		return "", fmt.Errorf("invalid mode %q: want full or signatures", runCfg.Mode)
 	}
 	runCfg.SmartFilter = true
-	runCfg.OutputFile = "-" // never touch disk
+	runCfg.OutputFile = "-" // never write the scanned tree; persistMCPDump owns temp/history
 	root, err := s.scopeRoot(args)
 	if err != nil {
 		return "", err
@@ -241,6 +248,7 @@ func handlePackContextSession(ctx context.Context, args map[string]any, s *sessi
 	if err != nil {
 		return "", err
 	}
+	s.persistMCPDump(&runCfg, runCfg.RootDir, "pack_context", buf, metrics.Tokens, metrics.Files)
 	return string(buf) + omissionManifest(files, selected, runCfg.Budget, metrics), nil
 }
 
@@ -319,15 +327,17 @@ func handlePackDiffSession(ctx context.Context, args map[string]any, s *session)
 		} else {
 			diff = strings.TrimSpace(g.RawPatch(from, head))
 		}
+		runCfg := *cfg
+		runCfg.RootDir = absRoot
+		runCfg.OutputFile = "-"
 		if patch {
-			return format.RenderContextUpdate(from, to, diff), nil
+			text := format.RenderContextUpdate(from, to, diff)
+			s.persistMCPDump(&runCfg, absRoot, "pack_diff", []byte(text), countTokens(text, &runCfg), len(changed))
+			return text, nil
 		}
 		if contextDepth <= 0 {
 			contextDepth = 1
 		}
-		runCfg := *cfg
-		runCfg.RootDir = absRoot
-		runCfg.OutputFile = "-"
 		files, _, err := app.ScanPickerWithCache(ctx, absRoot, &runCfg, s.cache)
 		if err != nil {
 			return "", err
@@ -338,8 +348,12 @@ func handlePackDiffSession(ctx context.Context, args map[string]any, s *session)
 			return "", err
 		}
 		defer application.Close()
-		buf, err := application.RenderPatchBuffer(neighbors, diff, runCfg.Prompt)
-		return string(buf), err
+		buf, _, metrics, err := application.RenderPatchBufferSections(ctx, neighbors, diff, runCfg.Prompt)
+		if err != nil {
+			return "", err
+		}
+		s.persistMCPDump(&runCfg, absRoot, "pack_diff", buf, metrics.Tokens+metrics.PatchTokens, metrics.Files+len(changed))
+		return string(buf), nil
 	}
 
 	runCfg := *cfg
@@ -363,8 +377,12 @@ func handlePackDiffSession(ctx context.Context, args map[string]any, s *session)
 	if err != nil {
 		return "", err
 	}
-	buf, err := app.RenderBuffer(ctx, files, "", &runCfg)
-	return string(buf), err
+	buf, metrics, err := app.RenderBufferWithMetrics(ctx, files, "", &runCfg)
+	if err != nil {
+		return "", err
+	}
+	s.persistMCPDump(&runCfg, absRoot, "pack_diff", buf, metrics.Tokens, metrics.Files)
+	return string(buf), nil
 }
 
 // handlePackFollow packs one seed file plus its import-graph neighbors. It
@@ -404,7 +422,7 @@ func handlePackFollowSession(ctx context.Context, args map[string]any, s *sessio
 	}
 	_, modeGiven := args["mode"]
 	runCfg.SmartFilter = true
-	runCfg.OutputFile = "-" // never touch disk
+	runCfg.OutputFile = "-" // never write the scanned tree; persistMCPDump owns temp/history
 
 	root, err := s.scopeRoot(args)
 	if err != nil {
@@ -479,6 +497,7 @@ func handlePackFollowSession(ctx context.Context, args map[string]any, s *sessio
 			if err != nil {
 				return "", err
 			}
+			s.persistMCPDump(&runCfg, runCfg.RootDir, "pack_follow", buf, metrics.Tokens, metrics.Files)
 			candidates := make([]format.FileEntry, 0, len(sel.Candidates))
 			for _, c := range sel.Candidates {
 				candidates = append(candidates, c.File)
@@ -692,8 +711,12 @@ func handlePackFilesSession(ctx context.Context, args map[string]any, s *session
 		entries = append(entries, entry)
 	}
 
-	buf, _, err := app.RenderBufferWithMetrics(ctx, entries, runCfg.Prompt, &runCfg)
-	return string(buf), err
+	buf, metrics, err := app.RenderBufferWithMetrics(ctx, entries, runCfg.Prompt, &runCfg)
+	if err != nil {
+		return "", err
+	}
+	s.persistMCPDump(&runCfg, runCfg.RootDir, "pack_files", buf, metrics.Tokens, metrics.Files)
+	return string(buf), nil
 }
 
 // omissionManifest summarizes what a budgeted response included and cut, so an

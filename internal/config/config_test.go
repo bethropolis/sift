@@ -318,8 +318,8 @@ style = "markdown"
 
 func TestHistoryDefaultsAndNoHistoryFlag(t *testing.T) {
 	c := New()
-	if c.HistoryEnabled {
-		t.Error("HistoryEnabled default = true, want false")
+	if !c.HistoryEnabled {
+		t.Error("HistoryEnabled default = false, want true")
 	}
 	if c.HistoryKeep != 20 {
 		t.Errorf("HistoryKeep default = %d, want 20", c.HistoryKeep)
@@ -354,6 +354,22 @@ func TestHistoryLocalOverridesGlobal(t *testing.T) {
 	}
 	if !c.HistoryEnabled || c.HistoryKeep != 7 {
 		t.Fatalf("history = enabled:%v keep:%d, want true/7", c.HistoryEnabled, c.HistoryKeep)
+	}
+}
+
+func TestHistoryExplicitFalseOptsOut(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	if err := os.WriteFile(filepath.Join(root, ".sift.toml"), []byte("[history]\nenabled = false\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c := New()
+	c.RootDir = root
+	if err := ResolveConfig(c, nil); err != nil {
+		t.Fatal(err)
+	}
+	if c.HistoryEnabled {
+		t.Error("HistoryEnabled = true, want false (explicit opt-out)")
 	}
 }
 

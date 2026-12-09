@@ -91,8 +91,14 @@ func TestCloneEndToEnd(t *testing.T) {
 		t.Fatalf("last event = %v", done)
 	}
 	root, _ := done["root"].(string)
-	if done["name"] != "widget" || !strings.HasPrefix(filepath.Base(filepath.Dir(root)), "sift-clone-") {
+	if done["name"] != "widget" {
 		t.Errorf("unexpected done event: %v", done)
+	}
+	// Layout: <TEMP>/sift/clone/run-*/widget.
+	if filepath.Base(root) != "widget" ||
+		filepath.Base(filepath.Dir(filepath.Dir(root))) != "clone" ||
+		filepath.Base(filepath.Dir(filepath.Dir(filepath.Dir(root)))) != "sift" {
+		t.Errorf("clone root %q not under TEMP/sift/clone/", root)
 	}
 
 	// The checkout is a real project the whole API can open, though it lives

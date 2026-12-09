@@ -66,6 +66,7 @@ func (s *Server) engineConfigFor(root string) (*config.Config, error) {
 	runCfg := config.New()
 	fs := pflag.NewFlagSet("serve-request", pflag.ContinueOnError)
 	config.RegisterFlags(runCfg, fs)
+	config.RegisterHistoryFlags(runCfg, fs)
 	runCfg.RootDir = root
 	// Pinned to the target root: unlike localConfigPathFor there is no cwd
 	// fallback, so the server's startup directory can never leak its
@@ -865,7 +866,7 @@ func (s *Server) handlePack(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	doc, fileSections, err := app.RenderBufferSections(r.Context(), kept, body.Prompt, cfg)
+	doc, fileSections, metrics, err := app.RenderBufferSectionsWithMetrics(r.Context(), kept, body.Prompt, cfg)
 	if err != nil {
 		writeAPIError(w, http.StatusInternalServerError, "render failed")
 		return
@@ -875,6 +876,9 @@ func (s *Server) handlePack(w http.ResponseWriter, r *http.Request) {
 		redactions += f.SecretCount
 	}
 	sort.Strings(skipped)
+	// Persist the dump under <TEMP>/sift/web/ and record it in history when
+	// enabled. Non-fatal: the document still reaches the client below.
+	output, historyID := s.persistPack(cfg, root, "serve-pack", doc, metrics.Tokens, metrics.Files, redact)
 	// Sections are byte ranges into document for outline navigation. Always
 	// an array on the wire, matching the skipped contract.
 	outSections := make([]packSection, 0, len(fileSections))
@@ -886,14 +890,21 @@ func (s *Server) handlePack(w http.ResponseWriter, r *http.Request) {
 			End:    fs.End,
 		})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	resp := map[string]any{
 		"document":   string(doc),
 		"tokens":     used,
 		"fileCount":  len(kept),
 		"redactions": redactions,
 		"skipped":    skipped,
 		"sections":   outSections,
-	})
+	}
+	if output != "" {
+		resp["output"] = output
+	}
+	if historyID != "" {
+		resp["historyId"] = historyID
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 // packSection is one file's byte range inside a packed document.

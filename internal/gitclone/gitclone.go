@@ -26,6 +26,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/bethropolis/sift/internal/fsx"
 )
 
 // allowedProtocols is exported to git as GIT_ALLOW_PROTOCOL so a hostile
@@ -158,25 +160,60 @@ func RepoName(raw string) string {
 	} else if i := strings.Index(s, ":"); i >= 0 {
 		path = s[i+1:]
 	}
-	name := filepath.Base(strings.TrimRight(filepath.ToSlash(path), "/"))
-	name = strings.TrimSuffix(name, ".git")
-	name = strings.Map(func(r rune) rune {
+	return sanitizeDirName(filepath.Base(strings.TrimRight(filepath.ToSlash(path), "/")))
+}
+
+// maxRepoNameLen caps the checkout leaf name so deeply nested checkouts stay
+// clear of Windows' MAX_PATH limit.
+const maxRepoNameLen = 64
+
+// windowsReservedNames are device names that cannot be directory names on
+// Windows, with or without an extension.
+var windowsReservedNames = map[string]bool{
+	"CON": true, "PRN": true, "AUX": true, "NUL": true,
+	"COM1": true, "COM2": true, "COM3": true, "COM4": true, "COM5": true,
+	"COM6": true, "COM7": true, "COM8": true, "COM9": true,
+	"LPT1": true, "LPT2": true, "LPT3": true, "LPT4": true, "LPT5": true,
+	"LPT6": true, "LPT7": true, "LPT8": true, "LPT9": true,
+}
+
+// sanitizeDirName maps an arbitrary string to a single safe directory name:
+// path separators and other unsafe characters become '_', a trailing ".git"
+// is dropped, leading dots are trimmed, and empty results fall back to
+// "repo".
+func sanitizeDirName(s string) string {
+	s = filepath.Base(strings.TrimRight(filepath.ToSlash(s), "/"))
+	s = strings.TrimSuffix(s, ".git")
+	s = strings.Map(func(r rune) rune {
 		switch {
 		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '.', r == '_', r == '-':
 			return r
 		}
 		return '_'
-	}, name)
-	name = strings.TrimLeft(name, ".")
-	if name == "" || name == "_" {
+	}, s)
+	s = strings.TrimLeft(s, ".")
+	if runes := []rune(s); len(runes) > maxRepoNameLen {
+		s = string(runes[:maxRepoNameLen])
+		s = strings.TrimRight(s, ".")
+	}
+	if s == "" || s == "_" || s == "." || s == ".." {
 		return "repo"
 	}
-	return name
+	stem := s
+	if i := strings.IndexByte(stem, '.'); i >= 0 {
+		stem = stem[:i]
+	}
+	if windowsReservedNames[strings.ToUpper(stem)] {
+		return s + "-repo"
+	}
+	return s
 }
 
-// Temp is a throwaway checkout location, created like the CLI always has: a
-// private sift-clone-* directory under the OS temp dir holding one repo dir.
-// An OS temp cleaner (or reboot) reclaims anything a crash leaves behind.
+// Temp is a throwaway checkout location: a unique private directory under
+// <TEMP>/sift/clone/ holding one repo dir. The random parent keeps clones
+// from colliding (concurrent runs, repeated names) and is the deletion unit:
+// Remove never touches the shared clone/ directory. An OS temp cleaner (or
+// reboot) reclaims anything a crash leaves behind.
 type Temp struct {
 	// Dir is the private parent directory that Remove deletes.
 	Dir string
@@ -184,16 +221,19 @@ type Temp struct {
 	Repo string
 }
 
-// NewTemp creates the private parent directory (mode 0700).
+// NewTemp creates the private parent directory (mode 0700) under
+// <TEMP>/sift/clone/. The repo leaf itself is not created: git clone wants
+// a destination that does not exist yet (or an empty directory).
 func NewTemp(name string) (*Temp, error) {
-	dir, err := os.MkdirTemp("", "sift-clone-")
+	parent, err := fsx.EnsureSiftTempDir("clone")
 	if err != nil {
 		return nil, fmt.Errorf("create temporary clone directory: %w", err)
 	}
-	if name == "" {
-		name = "repo"
+	dir, err := os.MkdirTemp(parent, "run-*")
+	if err != nil {
+		return nil, fmt.Errorf("create temporary clone directory: %w", err)
 	}
-	return &Temp{Dir: dir, Repo: filepath.Join(dir, name)}, nil
+	return &Temp{Dir: dir, Repo: filepath.Join(dir, sanitizeDirName(name))}, nil
 }
 
 // Remove deletes the checkout and its parent. Safe to call more than once.

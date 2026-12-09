@@ -135,12 +135,19 @@ func TestNewTemp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(filepath.Base(tmp.Dir), "sift-clone-") {
-		t.Errorf("unexpected temp dir %q", tmp.Dir)
-	}
-	if filepath.Dir(tmp.Repo) != tmp.Dir {
+	// <TEMP>/sift/clone/run-*/repo — the unique parent is the deletion unit.
+	if filepath.Base(tmp.Repo) != "repo" || filepath.Dir(tmp.Repo) != tmp.Dir {
 		t.Errorf("repo %q not inside %q", tmp.Repo, tmp.Dir)
 	}
+	if filepath.Base(filepath.Dir(tmp.Dir)) != "clone" ||
+		filepath.Base(filepath.Dir(filepath.Dir(tmp.Dir))) != "sift" {
+		t.Errorf("unexpected temp layout %q", tmp.Dir)
+	}
+	if !strings.HasPrefix(filepath.Base(tmp.Dir), "run-") {
+		t.Errorf("unexpected temp dir %q", tmp.Dir)
+	}
+	// The shared clone/ parent must survive Remove.
+	shared := filepath.Dir(tmp.Dir)
 	if err := tmp.Remove(); err != nil {
 		t.Fatal(err)
 	}
@@ -149,6 +156,29 @@ func TestNewTemp(t *testing.T) {
 	}
 	if err := tmp.Remove(); err != nil {
 		t.Errorf("second Remove should be a no-op, got %v", err)
+	}
+	if info, err := os.Stat(shared); err != nil || !info.IsDir() {
+		t.Errorf("shared clone dir was removed: %v", err)
+	}
+}
+
+func TestNewTempSanitizesName(t *testing.T) {
+	for in, want := range map[string]string{
+		"../evil/name": "name",
+		"we ird":       "we_ird",
+		"CON":          "CON-repo",
+		"con.txt":      "con.txt-repo",
+		"":             "repo",
+		"..":           "repo",
+	} {
+		tmp, err := NewTemp(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer os.RemoveAll(tmp.Dir)
+		if got := filepath.Base(tmp.Repo); got != want {
+			t.Errorf("NewTemp(%q) leaf = %q, want %q", in, got, want)
+		}
 	}
 }
 
