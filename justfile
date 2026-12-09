@@ -119,3 +119,15 @@ site-build: docs-site
 # Remove the built binary
 clean:
   rm -rf bin
+
+# Regenerate CHANGELOG.md from Git tags with git-cliff (see RELEASING.md)
+changelog:
+  sh scripts/update-changelog.sh
+
+# Preview categorized release notes for commits since the last tag
+release-notes:
+  git-cliff --unreleased --strip header
+
+# Pre-tag release gate (usage: just release-check v1.2.3)
+release-check tag:
+  sh scripts/check-release.sh {{ tag }}

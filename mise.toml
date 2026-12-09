@@ -1,3 +1,4 @@
 [tools]
 go = "latest"
 bun = "1.4.2"
+git-cliff = "2.14.2"

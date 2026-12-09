@@ -30,6 +30,10 @@ vendor/
 # GoReleaser
 /dist/
 
+# Generated release notes (created by scripts / the tag-triggered workflow;
+# run `just release-notes` to preview on stdout instead of writing this file)
+RELEASE_NOTES.md
+
 # sift files
 codebase.*
 

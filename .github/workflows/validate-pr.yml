@@ -1,0 +1,29 @@
+name: Validate PR title
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  conventional-pr-title:
+    name: Conventional PR title
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate pull request title
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Scopes may be comma-separated, matching history (e.g. fix(serve,web): ...).
+          pattern='^(feat|fix|perf|docs|refactor|test|build|ci|chore|revert|style)(\([a-z0-9][a-z0-9._/-]*(,[a-z0-9][a-z0-9._/-]*)*\))?(!)?: .+'
+          if [[ ! "$PR_TITLE" =~ $pattern ]]; then
+            echo "::error title=Invalid PR title::Use Conventional Commits, e.g. feat(cli): add inspect command"
+            echo "Accepted types: feat, fix, perf, docs, refactor, test, build, ci, chore, revert, style."
+            exit 1
+          fi
+          echo "PR title is valid: $PR_TITLE"
